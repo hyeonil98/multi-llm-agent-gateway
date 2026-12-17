@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+config/gateway.yaml
+config/agent.yaml
+.workspace/
+traces/
+docs/study/
+.idea/
+.eval_runs/
+.ruff_cache/

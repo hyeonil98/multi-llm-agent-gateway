@@ -1,0 +1,12 @@
+#!/bin/sh
+# 커밋 게이트: ruff와 단위 테스트를 모두 통과해야 커밋된다.
+# 설치: git config core.hooksPath .githooks
+set -e
+
+echo "[pre-commit] ruff check"
+uv run --no-sync ruff check . || { echo "[pre-commit] ruff 실패: 커밋을 막습니다."; exit 1; }
+
+echo "[pre-commit] pytest"
+uv run --no-sync pytest -q || { echo "[pre-commit] 테스트 실패: 커밋을 막습니다."; exit 1; }
+
+echo "[pre-commit] 통과"
