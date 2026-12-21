@@ -30,6 +30,7 @@ class RunResult:
     issues_by_category: Counter[str] = field(default_factory=Counter)
     issues_total: int = 0
     calls: int = 0
+    tokens: int = 0  # 입력+출력 토큰 합. 가격표가 없어도 잴 수 있는 비용 대리 지표
     fallbacks: int = 0
     cost_usd: float = 0.0
     cost_unknown_calls: int = 0
@@ -65,6 +66,7 @@ class Orchestrator:
                                  max_tokens=role.max_tokens)
         r = self._result
         r.calls += 1
+        r.tokens += c.prompt_tokens + c.completion_tokens
         r.fallbacks += c.fell_back
         if c.cost_usd is None:
             r.cost_unknown_calls += 1
