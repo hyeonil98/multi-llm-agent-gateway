@@ -1,0 +1,160 @@
+"""폴백: 429/5xx 에서 다음 후보로, 400 에서 중단, 서킷 OPEN 건너뛰기, 스트리밍 정책."""
+
+import asyncio
+
+import pytest
+
+from gateway.providers.base import BadRequest, Provider, RateLimited, ServerError
+from gateway.providers.fake import FakeProvider
+from gateway.resilience.aimd import AIMDLimiter
+from gateway.resilience.circuit_breaker import CircuitBreaker, State
+from gateway.routing.fallback import AllCandidatesFailed, FallbackExecutor, ProviderRuntime
+from gateway.routing.router import Candidate
+from gateway.schemas.openai import ChatChunk, ChatRequest, ChunkChoice, Delta
+
+REQ = ChatRequest.model_validate({"model": "a", "messages": [{"role": "user", "content": "hi"}]})
+
+
+class Failing(Provider):
+    """정해진 에러를 던지는 provider. stream_after 개 청크를 보낸 뒤 실패하게 할 수도 있다."""
+
+    def __init__(self, name, exc, stream_after=0):
+        super().__init__(name)
+        self.exc = exc
+        self.stream_after = stream_after
+        self.calls = 0
+
+    async def chat(self, request, model):
+        self.calls += 1
+        raise self.exc
+
+    async def chat_stream(self, request, model):
+        self.calls += 1
+        for i in range(self.stream_after):
+            yield ChatChunk(id="x", model=model, choices=[ChunkChoice(delta=Delta(content=str(i)))])
+        raise self.exc
+
+
+class Hanging(Provider):
+    async def chat(self, request, model):
+        await asyncio.sleep(10)
+
+    async def chat_stream(self, request, model):
+        await asyncio.sleep(10)
+        yield  # pragma: no cover
+
+
+def runtime(p, threshold=2):
+    return ProviderRuntime(p, AIMDLimiter(initial_limit=2, max_limit=4),
+                           CircuitBreaker(failure_threshold=threshold, open_seconds=60))
+
+
+def executor(*providers, timeout=1.0):
+    rts = {p.name: runtime(p) for p in providers}
+    return FallbackExecutor(rts, timeout_seconds=timeout, acquire_timeout_seconds=0.05), rts
+
+
+def cands(*names):
+    return [Candidate(n, f"{n}-model") for n in names]
+
+
+async def test_falls_back_on_rate_limit():
+    a = Failing("a", RateLimited("slow", provider="a"))
+    b = FakeProvider("b", latency_ms=0)
+    ex, rts = executor(a, b)
+    resp, c, log = await ex.chat(REQ, cands("a", "b"))
+    assert c.provider == "b"
+    assert [x.outcome for x in log.attempts] == ["rate_limited", "success"]
+    assert rts["a"].limiter.limit == 1  # 429 → AIMD 감소
+    assert rts["a"].limiter.in_flight == 0
+
+
+async def test_bad_request_stops_without_fallback():
+    a = Failing("a", BadRequest("bad", provider="a"))
+    b = FakeProvider("b", latency_ms=0)
+    ex, rts = executor(a, b)
+    with pytest.raises(AllCandidatesFailed) as ei:
+        await ex.chat(REQ, cands("a", "b"))
+    assert isinstance(ei.value.last_error, BadRequest)
+    assert b.calls == 0
+    assert rts["a"].breaker.state is State.CLOSED  # 400 은 서킷 실패가 아님
+
+
+async def test_open_circuit_is_skipped():
+    a = Failing("a", ServerError("down", provider="a"))
+    b = FakeProvider("b", latency_ms=0)
+    ex, rts = executor(a, b)
+    for _ in range(2):
+        await ex.chat(REQ, cands("a", "b"))
+    assert rts["a"].breaker.state is State.OPEN
+    _, _, log = await ex.chat(REQ, cands("a", "b"))
+    assert log.attempts[0].outcome == "circuit_open"
+    assert a.calls == 2  # OPEN 이후로는 호출하지 않음
+
+
+async def test_timeout_becomes_provider_timeout():
+    ex, rts = executor(Hanging("a"), FakeProvider("b", latency_ms=0), timeout=0.05)
+    _, c, log = await ex.chat(REQ, cands("a", "b"))
+    assert log.attempts[0].outcome == "timeout"
+    assert c.provider == "b"
+
+
+async def test_adapter_bug_is_server_error():
+    ex, _ = executor(Failing("a", KeyError("oops")), FakeProvider("b", latency_ms=0))
+    _, c, log = await ex.chat(REQ, cands("a", "b"))
+    assert log.attempts[0].outcome == "server_error" and c.provider == "b"
+
+
+async def test_all_failed_keeps_last_error():
+    ex, _ = executor(Failing("a", ServerError("x", provider="a")),
+                     Failing("b", RateLimited("y", provider="b")))
+    with pytest.raises(AllCandidatesFailed) as ei:
+        await ex.chat(REQ, cands("a", "b"))
+    assert isinstance(ei.value.last_error, RateLimited)
+
+
+async def test_concurrency_full_skips_to_next():
+    slow = FakeProvider("a", latency_ms=200)
+    fast = FakeProvider("b", latency_ms=0)
+    ex, rts = executor(slow, fast)
+    rts["a"].limiter = AIMDLimiter(initial_limit=1, min_limit=1, max_limit=1)
+    first = asyncio.create_task(ex.chat(REQ, cands("a", "b")))
+    await asyncio.sleep(0.01)
+    _, c, log = await ex.chat(REQ, cands("a", "b"))
+    assert log.attempts[0].outcome == "concurrency_full" and c.provider == "b"
+    await first
+
+
+async def test_stream_falls_back_before_first_chunk():
+    a = Failing("a", RateLimited("slow", provider="a"), stream_after=0)
+    b = FakeProvider("b", latency_ms=0, reply="x y")
+    ex, _ = executor(a, b)
+    stream, c, log, ttft = await ex.open_stream(REQ, cands("a", "b"))
+    chunks = [ch async for ch in stream]
+    assert c.provider == "b" and len(chunks) >= 3 and ttft >= 0
+    assert [x.outcome for x in log.attempts] == ["rate_limited", "success"]
+
+
+async def test_stream_error_after_first_chunk_does_not_fall_back():
+    a = Failing("a", ServerError("cut", provider="a"), stream_after=2)
+    b = FakeProvider("b", latency_ms=0)
+    ex, rts = executor(a, b)
+    stream, c, log, _ = await ex.open_stream(REQ, cands("a", "b"))
+    got = []
+    with pytest.raises(ServerError):
+        async for ch in stream:
+            got.append(ch)
+    assert len(got) == 2 and b.calls == 0
+    assert log.attempts[-1].outcome == "server_error"
+    assert rts["a"].limiter.in_flight == 0
+
+
+async def test_stream_client_disconnect_releases_slot():
+    b = FakeProvider("b", latency_ms=0, reply="a b c d")
+    ex, rts = executor(b)
+    stream, _, log, _ = await ex.open_stream(REQ, cands("b"))
+    await stream.__anext__()
+    await stream.aclose()  # 클라이언트가 중간에 끊음
+    assert rts["b"].limiter.in_flight == 0
+    assert log.attempts[-1].outcome == "cancelled"
+    assert rts["b"].breaker.state is State.CLOSED
