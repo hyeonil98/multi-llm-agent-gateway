@@ -22,13 +22,13 @@
   - 근거: [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md#gemini-38-flash-무응답-원인-확인), [제공사별 주의 사항](docs/provider-notes.md#google-gemini), [ADR-005](docs/decisions/ADR-005-per-candidate-timeout.md)
 
 ### 보통
-- [ ] **코딩 에이전트 평가 실행** — README §4 "코딩 에이전트" 표가 비어 있음. 역할 분담 vs 단일 모델 비교 (API 비용 발생)
-  - 관련: [README 4. 결과](README.md#4-결과), `eval/run_eval.py`, [docs/measurements/](docs/measurements/)
+- [ ] **평가 과제 늘리기** — 2026-12-21 첫 평가는 과제 2개가 너무 쉬워 두 방식 모두 100%. 난이도 있는 과제(버그 수정, 여러 파일)를 추가해 다시 측정
+  - 관련: [에이전트 평가 기록 — 해석](docs/measurements/2026-12-21_215229_agent-eval.md#해석), `eval/tasks/`
 - [ ] **README "문제" 의 코딩 에이전트 항목을 직접 겪은 상황으로** — `<!-- TODO -->` 남아 있음 (본인 경험이라 직접 작성)
   - 관련: [README 1. 문제](README.md#1-문제)
 - [ ] **Grafana 대시보드 캡처** — README §4 에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
   - 관련: [README 4. 결과](README.md#4-결과), [deploy/grafana/dashboards/](deploy/grafana/dashboards/README.md)
-- [ ] **`pricing` 채우기** (`config/gateway.yaml`) — 비어 있어 비용이 "알 수 없음"(`gateway_cost_unknown_total`)으로 집계됨. 공식 가격표 기준으로 claude / gpt / gemini 모델 가격 입력
+- [ ] **`pricing` 채우기** (`config/gateway.yaml`) — 비어 있어 비용이 "알 수 없음"(`gateway_cost_unknown_total`)으로 집계됨. 에이전트 평가의 비용 칸도 이 때문에 미집계. 공식 가격표 기준으로 claude / gpt / gemini 모델 가격 입력
   - 관련: [README 결정 — 가격표에 없는 모델](README.md#3-결정)
 - [ ] **로컬 vLLM 후보 정리** — `default`, `cheap` 에 `CHANGE_ME_local_model` 이 남아 있음. vLLM 서버가 없으면 provider 가 꺼져 후보에서 빠지지만, 켜면 404 가 남
   - 관련: [config/gateway.example.yaml](config/gateway.example.yaml), [ADR-004](docs/decisions/ADR-004-model-not-found-fallback.md)
@@ -50,6 +50,10 @@
   - 관련: [deploy/docker-compose.yml](deploy/docker-compose.yml)
 - [ ] **이미 공개된 첫 커밋(2026-12-16)의 작성자 이메일** — 바꾸려면 강제 push 로 공개 기록을 다시 써야 함. 하지 않기로 둠
   - 관련: [docs/security.md](docs/security.md)
+- [ ] **`drop_params` 로 뺀 사실을 클라이언트에 알릴지** — 지금은 조용히 뺌. `x-gateway-dropped-params` 헤더 등 검토
+  - 관련: [ADR-006 한계](docs/decisions/ADR-006-drop-params.md#한계)
+- [ ] **Gemini 의 `temperature`·`top_p` 지원 확인** — 2026-12-21 은 503 이라 확인 못 함. 거절하면 `drop_params` 추가
+  - 관련: [ADR-006](docs/decisions/ADR-006-drop-params.md), [제공사별 주의 사항 — Gemini](docs/provider-notes.md#google-gemini)
 - [ ] **타임아웃 자동 조정** — 지금은 고정 값. 지연 분포(P95)를 보고 정하는 방식은 하지 않음
   - 관련: [ADR-005 한계](docs/decisions/ADR-005-per-candidate-timeout.md#한계)
 
@@ -58,6 +62,15 @@
 ### 2026-12-21
 전체 기록: [측정 기록 2026-12-21 실제 제공사 연결 점검](docs/measurements/2026-12-21_real-provider-smoke.md)
 
+- [x] **코딩 에이전트 평가** — roles vs single, 과제 2개. 둘 다 숨은 테스트 100%, 과제당 지적 0.5 vs 2.5, 폴백 2회(문서 단계 Gemini). README §4 표 채움
+  - 기록: [docs/measurements/2026-12-21_215229_agent-eval.md](docs/measurements/2026-12-21_215229_agent-eval.md) (신규)
+  - 관련: [README 4. 결과](README.md#4-결과)
+- [x] **`temperature`·`top_p` 400 대응 (`drop_params`)** — 평가 첫 실행이 개발 단계 첫 호출에서 멈춤. Claude Sonnet 5.5·GPT-5.5 모두 기본값이 아닌 샘플링 파라미터 거절. 제공사 설정으로 그 제공사에만 빼고 보냄
+  - 결정: [ADR-006](docs/decisions/ADR-006-drop-params.md) (신규)
+  - 코드: [config.py](src/gateway/config.py) `drop_params`, [routing/fallback.py](src/gateway/routing/fallback.py) `ProviderRuntime.prepare()`, [main.py](src/gateway/main.py)
+  - 설정: [config/gateway.example.yaml](config/gateway.example.yaml) (claude, gpt)
+  - 테스트: [test_fallback.py](tests/test_fallback.py), [test_config.py](tests/test_config.py) (112 → 116)
+  - 문서: [제공사별 주의 사항](docs/provider-notes.md), [README 3. 결정](README.md#3-결정)
 - [x] **README 결과 갱신** — §4 에 부하 테스트 숫자와 해석, 실제 제공사 점검 결과, 실제 연결에서만 드러난 문제 3가지와 대응(ADR 링크). §2 비교 항목을 실제 측정 모드에 맞춤
   - 관련: [README 4. 결과](README.md#4-결과), [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md)
 - [x] **GitHub push** — `e8919b7..66ed414` (17개, 작성자 noreply). `docs/study/` 는 올라가지 않음 (의도)
