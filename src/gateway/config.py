@@ -21,6 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 log = logging.getLogger(__name__)
 
 ProviderType = Literal["anthropic", "openai", "gemini", "vllm", "fake"]
+# drop_params 로 뺄 수 있는 요청 필드. 제공사마다 받지 않는 샘플링 파라미터가 있어서 둔다
+DroppableParam = Literal["temperature", "top_p"]
 
 
 class _Strict(BaseModel):
@@ -35,6 +37,8 @@ class ProviderConfig(_Strict):
     base_url_env: str | None = None  # base_url 을 환경 변수에서 읽을 때
     # 어댑터 생성자에 그대로 넘기는 추가 옵션 (예: claude 의 default_max_tokens, fake 의 capacity)
     options: dict[str, Any] = Field(default_factory=dict)
+    # 이 제공사로 보낼 때 요청에서 빼는 필드. 최신 모델은 기본값이 아닌 temperature/top_p 를 400 으로 거절한다
+    drop_params: list[DroppableParam] = Field(default_factory=list)
 
 
 class Target(_Strict):

@@ -6,6 +6,8 @@
 ## 공통
 - **모델은 예고 후 사라진다.** 폐기된 모델은 404 를 돌려준다. 게이트웨이는 404 를 다음 후보로 넘기지만
   ([ADR-004](decisions/ADR-004-model-not-found-fallback.md)), 로그의 `model_not_found` 가 보이면 `config/gateway.yaml` 의 모델 이름을 고친다.
+- **최신 모델은 샘플링 파라미터를 거절한다.** 2026-12-21 Claude Sonnet 5.5 와 GPT-5.5 모두 기본값이 아닌 `temperature`·`top_p` 에 400.
+  제공사 설정의 `drop_params` 로 그 제공사에만 빼고 보낸다 ([ADR-006](decisions/ADR-006-drop-params.md)).
 - **앞선 오류가 뒤의 오류를 가린다.** 크레딧 부족(429)이 풀리고 나서야 파라미터 오류(400)가 보였다.
   설정을 바꾸거나 결제를 고친 뒤에는 반드시 다시 호출해 본다.
 
@@ -14,6 +16,7 @@
 - 2026-12-21: 최신 모델(gpt-5 계열 등)은 **`max_tokens` 를 400 으로 거절**하고 `max_completion_tokens` 만 받는다.
   `src/gateway/providers/gpt.py` 가 클라이언트가 어느 이름으로 보내든 `max_completion_tokens` 로 바꿔 보낸다.
   vLLM 등 다른 OpenAI 호환 서버는 `max_tokens` 를 그대로 보낸다.
+- 2026-12-21: gpt-5.5 는 `temperature` 의 기본값(1) 외에는 400 ("Only the default (1) value is supported"), `top_p` 는 아예 400 ("not supported with this model"). `drop_params: [temperature, top_p]`.
 - 크레딧이 없으면 **429** (`rate_limit_error`) 를 준다. 진짜 rate limit 과 같은 코드라 AIMD 한도가 줄고 서킷 실패로 센다.
   메시지 "You have no credits remaining" 으로 구분한다.
 
@@ -27,6 +30,7 @@
 ## Anthropic (Claude)
 - `max_tokens` 가 필수다. 요청에 없으면 `options.default_max_tokens` (기본 설정 4096) 를 쓴다.
 - 과부하는 529 로 알린다 (`ServerError(overload=True)`).
+- 2026-12-21: claude-sonnet-5-5 는 기본값이 아닌 `temperature`·`top_p` 에 400 ("`temperature` is deprecated for this model"). Anthropic 문서 기준 최신 모델 공통. `drop_params: [temperature, top_p]`.
 - 2026-12-21 점검: `claude-sonnet-5-5`, `claude-haiku-5-5` 정상 (약 0.6~2초).
 
 ## 관련

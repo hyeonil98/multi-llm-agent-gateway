@@ -80,3 +80,20 @@ def test_timeout_defaults_to_none():
 def test_invalid_timeout_rejected(route):
     with pytest.raises(ValidationError):
         _timeout_cfg(route)
+
+
+def test_drop_params():
+    cfg = GatewayConfig.model_validate({
+        "providers": {"a": {"type": "fake", "drop_params": ["temperature", "top_p"]}},
+        "models": {"m": {"primary": {"provider": "a", "model": "x"}}},
+    })
+    assert cfg.providers["a"].drop_params == ["temperature", "top_p"]
+
+
+def test_drop_params_unknown_field_rejected():
+    # 오타나 지원하지 않는 필드는 조용히 무시하지 않고 시작 시 실패
+    with pytest.raises(ValidationError):
+        GatewayConfig.model_validate({
+            "providers": {"a": {"type": "fake", "drop_params": ["temprature"]}},
+            "models": {"m": {"primary": {"provider": "a", "model": "x"}}},
+        })

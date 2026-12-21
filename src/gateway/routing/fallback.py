@@ -48,6 +48,13 @@ class ProviderRuntime:
     provider: Provider
     limiter: AIMDLimiter
     breaker: CircuitBreaker
+    # 이 provider 로 보낼 때 요청에서 뺄 필드 (설정의 drop_params)
+    drop_params: frozenset[str] = frozenset()
+
+    def prepare(self, request: ChatRequest) -> ChatRequest:
+        """drop_params 에 있는 필드를 None 으로 바꾼 사본. 원본은 다음 후보가 그대로 쓴다."""
+        drop = {p: None for p in self.drop_params if getattr(request, p, None) is not None}
+        return request.model_copy(update=drop) if drop else request
 
 
 @dataclass
@@ -174,7 +181,7 @@ class FallbackExecutor:
             rt, lease = entered
             started = time.perf_counter()
             try:
-                resp = await asyncio.wait_for(rt.provider.chat(request, c.model), self._timeout(c))
+                resp = await asyncio.wait_for(rt.provider.chat(rt.prepare(request), c.model), self._timeout(c))
             except asyncio.CancelledError:
                 self._finish(c, rt, lease, started, log_, None, cancelled=True)
                 raise
@@ -207,7 +214,7 @@ class FallbackExecutor:
                 continue
             rt, lease = entered
             started = time.perf_counter()
-            gen = rt.provider.chat_stream(request, c.model)
+            gen = rt.provider.chat_stream(rt.prepare(request), c.model)
             try:
                 first = await asyncio.wait_for(gen.__anext__(), self._timeout(c))
             except asyncio.CancelledError:

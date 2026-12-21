@@ -11,9 +11,13 @@ providers:
     api_key_env: ANTHROPIC_API_KEY
     options:
       default_max_tokens: 4096     # Claude 는 max_tokens 필수. 요청에 없을 때 쓰는 값
+    # 최신 Claude 모델(Sonnet 5.5 등)은 기본값이 아닌 temperature/top_p 를 400 으로 거절한다 → 보내지 않음
+    drop_params: [temperature, top_p]
   gpt:
     type: openai
     api_key_env: OPENAI_API_KEY
+    # gpt-5 계열은 temperature/top_p 의 기본값(1) 외에는 400 → 보내지 않음
+    drop_params: [temperature, top_p]
   gemini:
     type: gemini
     api_key_env: GEMINI_API_KEY

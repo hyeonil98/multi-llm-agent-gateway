@@ -210,3 +210,49 @@ async def test_candidate_timeout_applies_to_stream_first_chunk():
     stream, c, log, _ = await ex.open_stream(REQ, [Candidate("a", "a-model", 0.05), Candidate("b", "b-model")])
     assert [ch async for ch in stream]
     assert c.provider == "b" and log.attempts[0].outcome == "timeout"
+
+
+class Recording(Provider):
+    """받은 요청을 기록하고, fail 이 있으면 그 에러를 던진다."""
+
+    def __init__(self, name, fail=None):
+        super().__init__(name)
+        self.fail = fail
+        self.seen: list[ChatRequest] = []
+
+    async def chat(self, request, model):
+        self.seen.append(request)
+        if self.fail:
+            raise self.fail
+        return await FakeProvider(self.name, latency_ms=0).chat(request, model)
+
+    async def chat_stream(self, request, model):
+        self.seen.append(request)
+        async for chunk in FakeProvider(self.name, latency_ms=0).chat_stream(request, model):
+            yield chunk
+
+
+SAMPLED = ChatRequest.model_validate({"model": "a", "messages": [{"role": "user", "content": "hi"}],
+                                      "temperature": 0.2, "top_p": 0.9, "seed": 7})
+
+
+async def test_drop_params_only_for_that_provider():
+    # a 는 temperature 를 받지 않는 제공사. a 가 실패해 b 로 넘어가면 b 는 원래 값을 받아야 한다
+    a = Recording("a", fail=ServerError("down", provider="a"))
+    b = Recording("b")
+    ex, rts = executor(a, b)
+    rts["a"].drop_params = frozenset({"temperature"})
+    await ex.chat(SAMPLED, cands("a", "b"))
+    assert a.seen[0].temperature is None and a.seen[0].top_p == 0.9
+    assert a.seen[0].model_extra["seed"] == 7  # 다른 필드는 그대로
+    assert b.seen[0].temperature == 0.2
+    assert SAMPLED.temperature == 0.2  # 원본은 바뀌지 않음
+
+
+async def test_drop_params_in_stream():
+    a = Recording("a")
+    ex, rts = executor(a)
+    rts["a"].drop_params = frozenset({"temperature", "top_p"})
+    stream, _, _, _ = await ex.open_stream(SAMPLED, cands("a"))
+    assert [ch async for ch in stream]
+    assert a.seen[0].temperature is None and a.seen[0].top_p is None

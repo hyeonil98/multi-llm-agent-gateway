@@ -82,6 +82,7 @@ def build_gateway(config: GatewayConfig, env: Mapping[str, str]) -> Gateway:
                 failure_threshold=b.failure_threshold, open_seconds=b.open_seconds,
                 half_open_max_calls=b.half_open_max_calls, on_state_change=on_state,
             ),
+            drop_params=frozenset(pcfg.drop_params),
         )
         metrics.concurrency_limit.labels(name).set(a.initial_limit)
         metrics.circuit_state.labels(name).set(0)
