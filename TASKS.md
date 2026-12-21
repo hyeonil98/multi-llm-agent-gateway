@@ -22,8 +22,10 @@
   - 근거: [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md#gemini-38-flash-무응답-원인-확인), [제공사별 주의 사항](docs/provider-notes.md#google-gemini), [ADR-005](docs/decisions/ADR-005-per-candidate-timeout.md)
 
 ### 보통
-- [ ] **평가 과제 늘리기** — 2026-12-21 첫 평가는 과제 2개가 너무 쉬워 두 방식 모두 100%. 난이도 있는 과제(버그 수정, 여러 파일)를 추가해 다시 측정
-  - 관련: [에이전트 평가 기록 — 해석](docs/measurements/2026-12-21_215229_agent-eval.md#해석), `eval/tasks/`
+- [ ] **평가 과제를 더 어렵게** — 과제 6개(hard 2 포함)도 두 방식 모두 6/6 → 판정 "구분 불가". 여러 파일·기존 코드 수정·긴 명세 과제 필요
+  - 관련: [평가 기록 — 다음](docs/measurements/2026-12-21_220840_agent-eval.md#다음), [과제 형식](eval/tasks/README.md), [평가 절차 — 3. 과제 기준](docs/eval-protocol.md#3-과제-기준)
+- [ ] **1회차 개발 결과를 두 모드가 공유** — 1회차는 모드와 무관한데 무작위성(테스트 실패 2/6 vs 5/6)이 토큰·수정 횟수 차이를 만듦. 같은 1회차에서 갈라 이어가면 비교가 정확해짐. 절차 변경이므로 변경 이력에 먼저 기록
+  - 관련: [평가 기록 — 해석](docs/measurements/2026-12-21_220840_agent-eval.md#해석), [평가 절차 — 변경 이력](docs/eval-protocol.md#변경-이력)
 - [ ] **README "문제" 의 코딩 에이전트 항목을 직접 겪은 상황으로** — `<!-- TODO -->` 남아 있음 (본인 경험이라 직접 작성)
   - 관련: [README 1. 문제](README.md#1-문제)
 - [ ] **Grafana 대시보드 캡처** — README §4 에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
@@ -62,6 +64,14 @@
 ### 2026-12-21
 전체 기록: [측정 기록 2026-12-21 실제 제공사 연결 점검](docs/measurements/2026-12-21_real-provider-smoke.md)
 
+- [x] **평가 기준·판정 절차** — 질문·지표·판정 규칙을 실행 전에 고정. 스크립트가 끝나면 자동 판정 (무효/참고용/구분 불가/우세/차이 없음)
+  - 절차: [docs/eval-protocol.md](docs/eval-protocol.md) (신규)
+  - 코드: [eval_criteria.py](src/coding_agent/eval_criteria.py) (신규), [run_eval.py](eval/run_eval.py) (토큰·시간·난이도·인프라/에이전트 중단 구분·`--repeat`·판정), [orchestrator.py](src/coding_agent/orchestrator.py) (토큰 집계)
+  - 과제: 003~006 추가 (medium 2, hard 2), 모든 과제에 `meta.yaml`·`reference/` — [과제 형식](eval/tasks/README.md)
+  - 테스트: [test_eval_criteria.py](tests/test_eval_criteria.py), [test_eval_tasks.py](tests/test_eval_tasks.py) (참고 구현으로 숨은 테스트 검증) (116 → 139)
+- [x] **절차 첫 적용 평가** — 과제 6개 × 2모드. 둘 다 6/6 → **구분 불가**. 토큰 차이(0.56배)는 1회차 무작위성 때문으로 판단
+  - 기록: [docs/measurements/2026-12-21_220840_agent-eval.md](docs/measurements/2026-12-21_220840_agent-eval.md) (신규)
+  - 관련: [README 4. 결과](README.md#4-결과)
 - [x] **코딩 에이전트 평가** — roles vs single, 과제 2개. 둘 다 숨은 테스트 100%, 과제당 지적 0.5 vs 2.5, 폴백 2회(문서 단계 Gemini). README §4 표 채움
   - 기록: [docs/measurements/2026-12-21_215229_agent-eval.md](docs/measurements/2026-12-21_215229_agent-eval.md) (신규)
   - 관련: [README 4. 결과](README.md#4-결과)
