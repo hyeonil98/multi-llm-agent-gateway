@@ -1,0 +1,29 @@
+# API 키 없이 게이트웨이를 띄워 보는 설정. 가짜 제공사 두 개로 폴백·AIMD·지표를 확인한다.
+#   GATEWAY_CONFIG=config/gateway.fake.yaml uvicorn gateway.main:create_app --factory
+server:
+  api_keys_env: null
+providers:
+  primary:
+    type: fake
+    options: { latency_ms: 300, jitter_ms: 100, capacity: 8, error_rate: 0.02, reply: "primary says hello" }
+  backup:
+    type: fake
+    options: { latency_ms: 500, jitter_ms: 100, reply: "backup says hello" }
+models:
+  default:
+    primary: { provider: primary, model: fake-large }
+    fallbacks:
+      - { provider: backup, model: fake-small }
+  dev:
+    primary: { provider: primary, model: fake-large }
+  review:
+    primary: { provider: backup, model: fake-small }
+  docs:
+    primary: { provider: backup, model: fake-small }
+pricing:
+  primary/fake-large: { input: 1.0, output: 2.0 }   # 측정용 가상의 가격
+  backup/*: { input: 0, output: 0 }
+resilience:
+  aimd: { initial_limit: 4, min_limit: 1, max_limit: 32, acquire_timeout_seconds: 2 }
+  circuit_breaker: { failure_threshold: 5, open_seconds: 10 }
+  timeout_seconds: 10
