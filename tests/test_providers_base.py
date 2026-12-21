@@ -5,6 +5,7 @@ import pytest
 from gateway.providers.base import (
     AuthError,
     BadRequest,
+    ModelNotFound,
     ProviderTimeout,
     RateLimited,
     ServerError,
@@ -24,7 +25,7 @@ from gateway.providers.base import (
         (401, AuthError, True, False, False),
         (403, AuthError, True, False, False),
         (400, BadRequest, False, False, False),
-        (404, BadRequest, False, False, False),
+        (404, ModelNotFound, True, False, False),
         (422, BadRequest, False, False, False),
     ],
 )

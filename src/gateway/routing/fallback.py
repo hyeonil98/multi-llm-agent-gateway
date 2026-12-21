@@ -8,7 +8,7 @@
     4. 결과를 AIMD 와 서킷에 알림
        - 성공 → 끝
        - ProviderError.fallback_ok 가 False (예: 400) → 바로 실패로 끝냄
-       - 그 외 → 다음 후보
+       - 그 외 → 다음 후보 (404 모델 없음도 그 제공사만의 문제라 다음 후보로 넘어간다)
 
 스트리밍은 **첫 청크를 받은 뒤에는 폴백하지 않는다.** 클라이언트에게 이미 글자가 나간 상태에서
 다른 모델 답으로 갈아타면 앞뒤가 다른 답이 섞이기 때문이다. 이때는 스트림 안에 에러를 보내고 끝낸다.
@@ -26,6 +26,7 @@ from gateway.observability.metrics import GatewayMetrics
 from gateway.providers.base import (
     AuthError,
     BadRequest,
+    ModelNotFound,
     Provider,
     ProviderError,
     ProviderTimeout,
@@ -89,6 +90,8 @@ def outcome_of(err: ProviderError) -> str:
         return "auth_error"
     if isinstance(err, BadRequest):
         return "bad_request"
+    if isinstance(err, ModelNotFound):
+        return "model_not_found"
     return "server_error"
 
 

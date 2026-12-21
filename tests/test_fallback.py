@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from gateway.providers.base import BadRequest, Provider, RateLimited, ServerError
+from gateway.providers.base import BadRequest, ModelNotFound, Provider, RateLimited, ServerError
 from gateway.providers.fake import FakeProvider
 from gateway.resilience.aimd import AIMDLimiter
 from gateway.resilience.circuit_breaker import CircuitBreaker, State
@@ -78,6 +78,37 @@ async def test_bad_request_stops_without_fallback():
     assert isinstance(ei.value.last_error, BadRequest)
     assert b.calls == 0
     assert rts["a"].breaker.state is State.CLOSED  # 400 은 서킷 실패가 아님
+
+
+async def test_model_not_found_falls_back():
+    a = Failing("a", ModelNotFound("model gone", provider="a", status_code=404))
+    b = FakeProvider("b", latency_ms=0)
+    ex, rts = executor(a, b)
+    resp, c, log = await ex.chat(REQ, cands("a", "b"))
+    assert c.provider == "b"
+    assert [x.outcome for x in log.attempts] == ["model_not_found", "success"]
+    assert rts["a"].breaker.state is State.CLOSED  # 제공사 장애가 아니므로 서킷에 안 셈
+    assert rts["a"].limiter.limit == 2  # 과부하 신호도 아님 → AIMD 그대로
+
+
+async def test_model_not_found_everywhere_returns_404():
+    a = Failing("a", ModelNotFound("gone", provider="a", status_code=404))
+    b = Failing("b", ModelNotFound("gone", provider="b", status_code=404))
+    ex, _ = executor(a, b)
+    with pytest.raises(AllCandidatesFailed) as ei:
+        await ex.chat(REQ, cands("a", "b"))
+    assert ei.value.last_error.http_status == 404
+    assert b.calls == 1
+
+
+async def test_model_not_found_falls_back_in_stream():
+    a = Failing("a", ModelNotFound("gone", provider="a", status_code=404))
+    b = FakeProvider("b", latency_ms=0)
+    ex, _ = executor(a, b)
+    stream, c, log, _ = await ex.open_stream(REQ, cands("a", "b"))
+    chunks = [ch async for ch in stream]
+    assert c.provider == "b" and chunks
+    assert log.attempts[0].outcome == "model_not_found"
 
 
 async def test_open_circuit_is_skipped():

@@ -100,8 +100,20 @@ class AuthError(ProviderError):
     error_type = "authentication_error"
 
 
+class ModelNotFound(ProviderError):
+    """404. 그 제공사에 모델이 없음 (폐기·이름 오타·계정에 미제공).
+
+    요청 자체는 멀쩡하고 그 제공사 설정만의 문제라 다른 후보로는 성공할 수 있다 → 폴백한다.
+    제공사가 아픈 건 아니므로 AIMD·circuit breaker 에는 반영하지 않는다.
+    """
+
+    breaker_failure = False
+    http_status = 404
+    error_type = "invalid_request_error"
+
+
 class BadRequest(ProviderError):
-    """400/404/422 등. 요청 자체가 잘못됨 → 다른 제공사로 보내도 같으므로 바로 반환."""
+    """400/422 등. 요청 자체가 잘못됨 → 다른 제공사로 보내도 같으므로 바로 반환."""
 
     fallback_ok = False
     breaker_failure = False
@@ -122,6 +134,8 @@ def classify_http_error(
         return RateLimited(message, retry_after=retry_after, **kw)
     if status_code in (401, 403):
         return AuthError(message, **kw)
+    if status_code == 404:
+        return ModelNotFound(message, **kw)
     if status_code == 408:
         return ProviderTimeout(message, **kw)
     if status_code in (503, 529):
