@@ -14,9 +14,6 @@
 ## 할 일
 
 ### 우선
-- [ ] **GitHub 에 push** — 2026-12-18 이후 커밋이 로컬에만 있음 (`origin/master` 보다 앞섬). push 전 보안 점검과 작성자 이메일 변경은 끝남
-  - 관련: [보안 점검 2026-12-21](docs/security.md#2026-12-21--첫-공개push-전-점검)
-  - `docs/study/` 는 `.gitignore` 대상이라 올라가지 않음 (의도)
 - [ ] **GitHub 이메일 설정 확인** (GitHub 웹, 사용자가 직접) — Settings → Emails 에서 "Keep my email addresses private" 와 "Block command line pushes that expose my email" 켜기. 커밋에 개인 이메일이 다시 들어가는 것을 막음
   - 관련: [보안 점검 — 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검)
 - [ ] **Gemini 3.8 Flash 불안정 대응 결정** — 2026-12-21 내내 시간 초과·503 반복 (Google 쪽 문제, 직접 호출해도 같음)
@@ -25,6 +22,12 @@
   - 근거: [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md#gemini-38-flash-무응답-원인-확인), [제공사별 주의 사항](docs/provider-notes.md#google-gemini), [ADR-005](docs/decisions/ADR-005-per-candidate-timeout.md)
 
 ### 보통
+- [ ] **코딩 에이전트 평가 실행** — README §4 "코딩 에이전트" 표가 비어 있음. 역할 분담 vs 단일 모델 비교 (API 비용 발생)
+  - 관련: [README 4. 결과](README.md#4-결과), `eval/run_eval.py`, [docs/measurements/](docs/measurements/)
+- [ ] **README "문제" 의 코딩 에이전트 항목을 직접 겪은 상황으로** — `<!-- TODO -->` 남아 있음 (본인 경험이라 직접 작성)
+  - 관련: [README 1. 문제](README.md#1-문제)
+- [ ] **Grafana 대시보드 캡처** — README §4 에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
+  - 관련: [README 4. 결과](README.md#4-결과), [deploy/grafana/dashboards/](deploy/grafana/dashboards/README.md)
 - [ ] **`pricing` 채우기** (`config/gateway.yaml`) — 비어 있어 비용이 "알 수 없음"(`gateway_cost_unknown_total`)으로 집계됨. 공식 가격표 기준으로 claude / gpt / gemini 모델 가격 입력
   - 관련: [README 결정 — 가격표에 없는 모델](README.md#3-결정)
 - [ ] **로컬 vLLM 후보 정리** — `default`, `cheap` 에 `CHANGE_ME_local_model` 이 남아 있음. vLLM 서버가 없으면 provider 가 꺼져 후보에서 빠지지만, 켜면 404 가 남
@@ -55,6 +58,10 @@
 ### 2026-12-21
 전체 기록: [측정 기록 2026-12-21 실제 제공사 연결 점검](docs/measurements/2026-12-21_real-provider-smoke.md)
 
+- [x] **README 결과 갱신** — §4 에 부하 테스트 숫자와 해석, 실제 제공사 점검 결과, 실제 연결에서만 드러난 문제 3가지와 대응(ADR 링크). §2 비교 항목을 실제 측정 모드에 맞춤
+  - 관련: [README 4. 결과](README.md#4-결과), [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md)
+- [x] **GitHub push** — `e8919b7..66ed414` (17개, 작성자 noreply). `docs/study/` 는 올라가지 않음 (의도)
+  - 관련: [보안 점검 2026-12-21](docs/security.md#2026-12-21--첫-공개push-전-점검)
 - [x] **push 전 보안 점검과 수정** — 기록 전체에 비밀 정보·개인정보 없음, 의존성 취약점 없음. Docker 포트가 모든 네트워크에 열려 인증 없이 제공사 키를 쓸 수 있던 문제 수정
   - 기록: [docs/security.md](docs/security.md) (신규)
   - 수정: [deploy/docker-compose.yml](deploy/docker-compose.yml) 포트 `127.0.0.1` 제한, [.dockerignore](.dockerignore) (신규), [main.py](src/gateway/main.py) 인증 꺼짐 경고, [README 실행 방법](README.md#실행-방법) 경고 2개
