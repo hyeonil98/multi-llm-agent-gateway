@@ -1,0 +1,19 @@
+# 코딩 에이전트 설정 예시. 복사해서 agent.yaml 로 사용.
+gateway:
+  base_url: http://localhost:8000/v1
+  api_key_env: GATEWAY_API_KEY   # 게이트웨이 인증을 켰을 때만
+  timeout_seconds: 300
+
+# 역할 → 게이트웨이 별칭. 실제 모델과 폴백 순서는 config/gateway.yaml 의 models 에서 정한다.
+roles:
+  developer:  { alias: dev,    prompt: prompts/developer.md,  temperature: 0.2, max_tokens: 8192 }
+  reviewer:   { alias: review, prompt: prompts/reviewer.md,   temperature: 0.0, max_tokens: 4096 }
+  documenter: { alias: docs,   prompt: prompts/documenter.md, temperature: 0.3, max_tokens: 4096 }
+
+loop:
+  max_review_rounds: 3          # 검수-수정 최대 반복
+
+workspace_dir: ./.workspace
+trace_dir: ./traces
+test_command: python -m pytest -q   # 작업 폴더에서 실행. 끄려면 null
+test_timeout_seconds: 120
