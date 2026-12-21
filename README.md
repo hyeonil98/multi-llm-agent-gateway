@@ -45,6 +45,7 @@ LLM을 여러 개 섞어 쓰는 서비스는 보통 이런 문제를 겪습니�
 - 에이전트: `eval/tasks/` 의 과제를 `roles`(역할 분담)와 `single`(dev 별칭 하나)로 각각 돌리고,
   에이전트가 보지 못한 숨은 테스트로 채점합니다. 재현 명령: `python eval/run_eval.py --save`
 - 원본 결과: [docs/measurements/](docs/measurements/)
+- 실제 제공사 연결 점검: [2026-12-21](docs/measurements/2026-12-21_real-provider-smoke.md) — 제공사별 함정은 [docs/provider-notes.md](docs/provider-notes.md)
 
 **보는 지표**
 
@@ -69,6 +70,9 @@ LLM을 여러 개 섞어 쓰는 서비스는 보통 이런 문제를 겪습니�
   연속 실패가 기준을 넘으면 일정 시간 요청을 보내지 않고, 시험 요청 하나로 회복을 확인합니다. 401/403 같은 키 설정 오류는 실패로 세지 않습니다. ([ADR-002](docs/decisions/ADR-002-circuit-breaker.md))
 - **폴백은 에러 종류에 따라 다르게 처리합니다.**
   429, 5xx, 타임아웃은 다음 후보로 넘기고, 400처럼 요청 자체가 잘못된 경우는 바로 돌려줍니다. 다른 제공사로 보내도 같은 결과가 나오기 때문입니다. ([ADR-003](docs/decisions/ADR-003-error-classification.md))
+  404(모델 없음)는 그 제공사만의 문제라 다음 후보로 넘깁니다. 폐기된 모델 하나가 폴백 체인 전체를 막지 않게 합니다. ([ADR-004](docs/decisions/ADR-004-model-not-found-fallback.md))
+- **응답 대기 시간은 별칭·후보마다 정할 수 있습니다.**
+  느리거나 불안정한 후보만 짧게 잡아 빨리 다음 후보로 넘깁니다. 전역 값을 줄이면 긴 생성이 정상인 요청까지 끊기기 때문입니다. ([ADR-005](docs/decisions/ADR-005-per-candidate-timeout.md))
 - **라우팅과 폴백 순서는 코드가 아니라 설정 파일에 둡니다.**
   모델을 바꾸거나 순서를 바꿀 때 배포 없이 설정만 고치면 됩니다.
 - **스트리밍은 첫 토큰을 보낸 뒤에는 폴백하지 않습니다.**
@@ -205,6 +209,7 @@ prompts/          역할별 시스템 프롬프트
 eval/             에이전트 평가 과제와 스크립트
 scripts/loadtest.py   측정용 부하 테스트
 deploy/               docker compose, Prometheus, Grafana
-docs/                 ADR, 측정 기록
+docs/                 ADR, 측정 기록, 제공사별 주의 사항
+TASKS.md              할 일과 완료 기록
 tests/                단위·통합 테스트 (가짜 HTTP 서버, 가짜 제공사)
 ```

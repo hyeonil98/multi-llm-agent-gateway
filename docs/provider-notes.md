@@ -1,0 +1,34 @@
+# 제공사별 주의 사항
+
+실제 제공사에 연결하면서 알게 된 동작 차이와 함정. 새로 알게 되면 날짜와 함께 추가한다.
+설계 결정은 [docs/decisions/](decisions/), 측정 기록은 [docs/measurements/](measurements/) 에 있다.
+
+## 공통
+- **모델은 예고 후 사라진다.** 폐기된 모델은 404 를 돌려준다. 게이트웨이는 404 를 다음 후보로 넘기지만
+  ([ADR-004](decisions/ADR-004-model-not-found-fallback.md)), 로그의 `model_not_found` 가 보이면 `config/gateway.yaml` 의 모델 이름을 고친다.
+- **앞선 오류가 뒤의 오류를 가린다.** 크레딧 부족(429)이 풀리고 나서야 파라미터 오류(400)가 보였다.
+  설정을 바꾸거나 결제를 고친 뒤에는 반드시 다시 호출해 본다.
+
+## OpenAI (GPT)
+- 2026-12-21: `gpt-5` 폐기 (404). `gpt-5.5` 로 교체.
+- 2026-12-21: 최신 모델(gpt-5 계열 등)은 **`max_tokens` 를 400 으로 거절**하고 `max_completion_tokens` 만 받는다.
+  `src/gateway/providers/gpt.py` 가 클라이언트가 어느 이름으로 보내든 `max_completion_tokens` 로 바꿔 보낸다.
+  vLLM 등 다른 OpenAI 호환 서버는 `max_tokens` 를 그대로 보낸다.
+- 크레딧이 없으면 **429** (`rate_limit_error`) 를 준다. 진짜 rate limit 과 같은 코드라 AIMD 한도가 줄고 서킷 실패로 센다.
+  메시지 "You have no credits remaining" 으로 구분한다.
+
+## Google (Gemini)
+- 2026-12-21: `gemini-2.5-pro` 는 신규 사용자에게 제공 중단 (404). API 가 `gemini-3.8-flash` 를 권한다.
+- 2026-12-21: `gemini-3.8-flash` 가 과부하로 불안정. 성공해도 17~88초, 그 외 503 "high demand" 또는 무응답.
+  `docs` 별칭은 Gemini 후보에 45초 타임아웃을 걸어 Claude 로 폴백한다 ([ADR-005](decisions/ADR-005-per-candidate-timeout.md)).
+- 생각(thinking) 토큰은 `usageMetadata.thoughtsTokenCount` 로 따로 오지만 출력 요금으로 청구된다. 어댑터가 completion 토큰에 더한다.
+- 외부 이미지 URL 은 읽지 못한다. `data:` URL 만 지원.
+
+## Anthropic (Claude)
+- `max_tokens` 가 필수다. 요청에 없으면 `options.default_max_tokens` (기본 설정 4096) 를 쓴다.
+- 과부하는 529 로 알린다 (`ServerError(overload=True)`).
+- 2026-12-21 점검: `claude-sonnet-5-5`, `claude-haiku-5-5` 정상 (약 0.6~2초).
+
+## 관련
+- [측정 기록 2026-12-21 실제 제공사 연결 점검](measurements/2026-12-21_real-provider-smoke.md)
+- [ADR-003 에러 분류](decisions/ADR-003-error-classification.md)
