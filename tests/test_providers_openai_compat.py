@@ -96,3 +96,27 @@ async def test_timeout_and_connection_errors():
                     transport=raising_handler(lambda r: httpx.ConnectError("refused", request=r)))
     with pytest.raises(ServerError):
         await p.chat(REQ, "m")
+
+
+@pytest.mark.parametrize("limits, expected", [
+    ({"max_tokens": 50}, 50),
+    ({"max_completion_tokens": 60}, 60),
+    ({"max_tokens": 50, "max_completion_tokens": 60}, 60),  # 신버전 이름 우선
+])
+async def test_gpt_sends_max_completion_tokens(limits, expected):
+    # 최신 OpenAI 모델은 max_tokens 를 400 으로 거절한다
+    seen = []
+    p = GPTProvider("gpt", api_key="k", transport=json_handler(200, OK_BODY, seen))
+    req = ChatRequest.model_validate({"model": "m", "messages": [{"role": "user", "content": "hi"}], **limits})
+    await p.chat(req, "gpt-x")
+    body = sent_json(seen[0])
+    assert "max_tokens" not in body
+    assert body["max_completion_tokens"] == expected
+
+
+async def test_vllm_keeps_max_tokens():
+    seen = []
+    p = VLLMProvider("local", base_url="http://x/v1", transport=json_handler(200, OK_BODY, seen))
+    req = ChatRequest.model_validate({"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 50})
+    await p.chat(req, "q")
+    assert sent_json(seen[0])["max_tokens"] == 50
