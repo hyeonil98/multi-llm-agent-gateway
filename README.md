@@ -1,4 +1,4 @@
-# resilient-llm-gateway
+# multi-llm-agent-gateway
 
 Claude, GPT, Gemini, 로컬 vLLM을 OpenAI 호환 API 하나로 묶는 게이트웨이입니다.
 제공사 하나가 느려지거나 429를 내도 요청이 실패로 끝나지 않도록 폴백, AIMD 동시성 제어, 서킷 브레이커를 넣었고,
@@ -38,9 +38,12 @@ LLM을 여러 개 섞어 쓰는 서비스는 보통 이런 문제를 겪습니�
 
 **어떻게 재나**
 - 실제 API 대신 지연과 429/5xx 비율을 마음대로 조절하는 가짜 제공사를 씁니다. 같은 조건을 반복해서 재기 위해서입니다.
-- 부하 조건: 동시 요청 ___, 총 요청 ___건, 429 주입 비율 ___%, 지연 ___ms
-- 재현 명령: `python scripts/loadtest.py --concurrency ___ --requests ___` (TODO)
-- 에이전트: 공개 문제나 직접 만든 과제 ___개로 `python eval/run_eval.py` 실행 (TODO)
+- 부하 조건(기본값): 클라이언트 동시 요청 32, 모드별 600건. primary 는 평균 200ms, 동시 처리 용량 8 (넘으면 429).
+  backup 은 평균 400ms, 용량 제한 없음.
+- 비교 모드: `fixed`(동시성 고정 32, 폴백 없음) / `aimd`(AIMD, 폴백 없음) / `full`(AIMD + 서킷 + backup 폴백)
+- 재현 명령: `python scripts/loadtest.py --save` (조건은 인자로 바꿀 수 있음, `--help` 참고)
+- 에이전트: `eval/tasks/` 의 과제를 `roles`(역할 분담)와 `single`(dev 별칭 하나)로 각각 돌리고,
+  에이전트가 보지 못한 숨은 테스트로 채점합니다. 재현 명령: `python eval/run_eval.py --save`
 - 원본 결과: [docs/measurements/](docs/measurements/)
 
 **보는 지표**
@@ -52,6 +55,7 @@ LLM을 여러 개 섞어 쓰는 서비스는 보통 이런 문제를 겪습니�
 | `gateway_ttft_seconds` | 스트리밍 첫 토큰까지 시간 |
 | `gateway_cost_usd_total` | 누적 비용 |
 | `gateway_fallback_total` | 폴백 발생 횟수 |
+| `gateway_attempts_total` | 후보별 시도 결과 (success, rate_limited, timeout, circuit_open ...) |
 | `gateway_concurrency_limit` | AIMD가 조절한 동시성 한도 변화 |
 | `gateway_circuit_state` | 서킷 상태 (CLOSED / OPEN / HALF_OPEN) |
 
@@ -60,21 +64,28 @@ LLM을 여러 개 섞어 쓰는 서비스는 보통 이런 문제를 겪습니�
 <!-- 항목마다 2~3줄. 자세한 내용은 ADR로 링크합니다. -->
 
 - **동시성 한도는 고정값 대신 AIMD로 조절합니다.**
-  성공하면 한도를 조금씩 올리고, 429나 타임아웃이 나면 절반으로 줄입니다. 제공사 허용량을 미리 알 필요가 없습니다. (ADR-001, TODO)
+  성공하면 한도를 조금씩 올리고, 429나 타임아웃이 나면 절반으로 줄입니다. 제공사 허용량을 미리 알 필요가 없습니다. ([ADR-001](docs/decisions/ADR-001-aimd.md))
 - **서킷 브레이커는 제공사 단위로 둡니다.**
-  연속 실패가 기준을 넘으면 일정 시간 요청을 보내지 않고, 시험 요청 하나로 회복을 확인합니다. (ADR-002, TODO)
+  연속 실패가 기준을 넘으면 일정 시간 요청을 보내지 않고, 시험 요청 하나로 회복을 확인합니다. 401/403 같은 키 설정 오류는 실패로 세지 않습니다. ([ADR-002](docs/decisions/ADR-002-circuit-breaker.md))
 - **폴백은 에러 종류에 따라 다르게 처리합니다.**
-  429, 5xx, 타임아웃은 다음 후보로 넘기고, 400처럼 요청 자체가 잘못된 경우는 바로 돌려줍니다. 다른 제공사로 보내도 같은 결과가 나오기 때문입니다. (ADR-003, TODO)
+  429, 5xx, 타임아웃은 다음 후보로 넘기고, 400처럼 요청 자체가 잘못된 경우는 바로 돌려줍니다. 다른 제공사로 보내도 같은 결과가 나오기 때문입니다. ([ADR-003](docs/decisions/ADR-003-error-classification.md))
 - **라우팅과 폴백 순서는 코드가 아니라 설정 파일에 둡니다.**
   모델을 바꾸거나 순서를 바꿀 때 배포 없이 설정만 고치면 됩니다.
-- **스트리밍은 첫 토큰을 보낸 뒤에는 폴백하지 않습니다.** (TODO: 이유와 대안 정리)
+- **스트리밍은 첫 토큰을 보낸 뒤에는 폴백하지 않습니다.**
+  이미 글자가 나간 상태에서 다른 모델로 갈아타면 앞뒤가 다른 답이 섞입니다. 첫 청크 전까지만 폴백하고,
+  그 뒤 실패는 스트림 안에 에러 이벤트를 보내고 끝냅니다.
+- **응답 본문은 OpenAI 형식 그대로 두고, 게이트웨이 정보는 헤더로 보냅니다.**
+  `x-gateway-provider`, `x-gateway-model`, `x-gateway-attempts`, `x-gateway-cost-usd`. 본문에 필드를 더하면 엄격한 클라이언트가 깨질 수 있습니다.
+- **가격표에 없는 모델의 비용은 0 이 아니라 "알 수 없음"으로 셉니다.** (`gateway_cost_unknown_total`) 0 으로 처리하면 비용이 실제보다 적게 보입니다.
 
 ### 코딩 에이전트
 - **역할은 모델 이름이 아니라 게이트웨이 별칭(`dev`, `review`, `docs`)으로 부릅니다.**
   에이전트 코드는 어떤 모델이 뒤에 있는지 모릅니다. 모델 교체와 폴백은 게이트웨이 설정에서만 바꿉니다.
-- **검수는 개발과 다른 제공사를 우선합니다.** 같은 모델끼리 같은 실수를 넘기는 걸 줄이기 위해서입니다. (TODO: 측정으로 확인)
+- **검수는 개발과 다른 제공사를 우선합니다.** 같은 모델끼리 같은 실수를 넘기는 걸 줄이기 위해서입니다. 효과는 `eval/run_eval.py` 의 단일 모델 비교로 확인합니다.
+- **테스트 결과가 리뷰보다 우선합니다.** 리뷰어가 통과를 줘도 작업 폴더의 테스트가 실패하면 수정 단계로 돌립니다.
 - **검수 결과는 정해진 형식(판정 + 지적 목록)으로 받습니다.** 그래야 수정 단계에 그대로 넘기고 지적 수를 셀 수 있습니다.
-- **검수-수정은 최대 N회만 반복합니다.** (TODO: N과 초과 시 처리 정책)
+- **검수-수정은 최대 3회(설정 가능)만 반복합니다.** 넘으면 멈추지 않고 문서까지 쓴 뒤 '미통과'와 남은 지적을 남깁니다. 사람이 이어서 볼 수 있게 하기 위해서입니다.
+- **개발자는 바뀐 파일 전체를 출력합니다.** 부분 패치는 모델이 문맥을 틀리게 내서 적용이 자주 실패합니다.
 
 ## 4. 결과
 
@@ -123,27 +134,69 @@ flowchart LR
 
 ## 실행 방법
 
+**로컬 (uv)**
 ```bash
-cp .env.example .env          # API 키 입력
-cp config/gateway.example.yaml config/gateway.yaml
-docker compose -f deploy/docker-compose.yml up
-# 로컬 vLLM까지 띄우려면: --profile local
+uv sync --extra dev                       # 의존성 설치
+uv run pytest                             # 테스트
+git config core.hooksPath .githooks       # 커밋 게이트: ruff check + pytest 통과해야 커밋
+
+# API 키 없이 가짜 제공사로 띄워 보기
+GATEWAY_CONFIG=config/gateway.fake.yaml uv run uvicorn gateway.main:create_app --factory --port 8000
+
+# 실제 제공사
+cp .env.example .env                      # API 키 입력
+cp config/gateway.example.yaml config/gateway.yaml   # 모델 이름(CHANGE_ME) 채우기
+uv run uvicorn gateway.main:create_app --factory --env-file .env --port 8000
+```
+Windows PowerShell 에서는 `$env:GATEWAY_CONFIG="config/gateway.fake.yaml"` 로 환경 변수를 지정합니다.
+
+**Docker (게이트웨이 + Prometheus + Grafana)**
+```bash
+GATEWAY_CONFIG=config/gateway.fake.yaml docker compose -f deploy/docker-compose.yml up --build
+# Grafana http://localhost:3000 (대시보드 "LLM Gateway"), Prometheus http://localhost:9090
+# 로컬 vLLM까지: docker compose -f deploy/docker-compose.yml --profile local up --build
 ```
 
-OpenAI SDK에서 `base_url`만 게이트웨이로 바꿔서 사용합니다. (TODO: 예시 코드)
+**클라이언트에서 쓰기** — OpenAI SDK 의 `base_url` 만 바꿉니다.
+```python
+from openai import OpenAI
 
-코딩 에이전트 (TODO):
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="게이트웨이 키 (인증을 켰을 때)")
+resp = client.chat.completions.with_raw_response.create(
+    model="default",  # 게이트웨이 별칭
+    messages=[{"role": "user", "content": "안녕"}],
+)
+print(resp.headers["x-gateway-attempts"])   # 예: claude/...:rate_limited,gpt/...:success
+print(resp.parse().choices[0].message.content)
+```
+
+**코딩 에이전트** (게이트웨이가 떠 있어야 함)
 ```bash
 cp config/agent.example.yaml config/agent.yaml
-python -m coding_agent.cli "작업 설명"
+uv run python -m coding_agent.cli "작업 설명" --workspace .workspace/demo
+uv run python -m coding_agent.cli @eval/tasks/001-lru-cache/task.md --single dev   # 단일 모델로
+uv run python eval/run_eval.py --save                                              # 비교 평가
 ```
+
+**엔드포인트**
+
+| 경로 | 설명 |
+|------|------|
+| `POST /v1/chat/completions` | OpenAI 호환 (일반 / `stream: true`) |
+| `GET /v1/models` | 설정된 별칭 목록 |
+| `GET /healthz` | 프로세스 생존 |
+| `GET /readyz` | 제공사별 서킷 상태·동시성 한도. 전부 OPEN 이면 503 |
+| `GET /metrics` | Prometheus 지표 |
 
 ## 폴더 구조
 
 ```
 src/gateway/
+  schemas/        공통 형식 (OpenAI Chat Completions)
+  config.py       YAML 설정 검증
+  main.py         앱 조립
   api/            OpenAI 호환 엔드포인트
-  providers/      제공사별 어댑터
+  providers/      제공사별 어댑터 (claude, gpt, gemini, vllm, 측정용 fake)
   routing/        라우팅, 폴백
   resilience/     AIMD, 서킷 브레이커
   observability/  지표, 비용, 로그
@@ -153,4 +206,5 @@ eval/             에이전트 평가 과제와 스크립트
 scripts/loadtest.py   측정용 부하 테스트
 deploy/               docker compose, Prometheus, Grafana
 docs/                 ADR, 측정 기록
+tests/                단위·통합 테스트 (가짜 HTTP 서버, 가짜 제공사)
 ```
