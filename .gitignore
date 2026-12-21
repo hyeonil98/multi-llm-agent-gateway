@@ -11,3 +11,4 @@ docs/study/
 .idea/
 .eval_runs/
 .ruff_cache/
+*.egg-info/
