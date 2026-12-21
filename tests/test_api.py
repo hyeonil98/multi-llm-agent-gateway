@@ -108,3 +108,15 @@ def test_openai_sdk_compatible(client):
     assert resp.choices[0].message.content == "hello there"
     with pytest.raises(openai.NotFoundError):
         sdk.chat.completions.create(model="nope", messages=MSG)
+
+
+def test_warns_when_auth_disabled(capsys):
+    # 인증 없이 외부에 노출하면 누구나 제공사 키로 호출할 수 있어서, 시작할 때 경고를 남긴다
+    # (setup_logging 이 루트 핸들러를 stdout JSON 으로 바꾸므로 caplog 대신 stdout 을 본다)
+    create_app(GatewayConfig.model_validate(CFG), env={})
+    assert "인증이 꺼져 있음" in capsys.readouterr().out
+
+
+def test_no_auth_warning_when_keys_set(capsys):
+    create_app(GatewayConfig.model_validate(CFG), env={"GW_KEYS": "k1"})
+    assert "인증이 꺼져 있음" not in capsys.readouterr().out

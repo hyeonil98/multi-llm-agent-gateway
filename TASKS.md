@@ -8,14 +8,17 @@
   - 설계 결정 → [docs/decisions/](docs/decisions/) (ADR, 양식: [ADR-000](docs/decisions/ADR-000-template.md))
   - 측정·점검 결과 → [docs/measurements/](docs/measurements/) (`YYYY-MM-DD_주제.md`)
   - 제공사 동작 차이 → [docs/provider-notes.md](docs/provider-notes.md)
+  - 보안 점검·운영 원칙 → [docs/security.md](docs/security.md)
   - 모듈 설명 → `docs/study/` 학습서 (개인 노트라 저장소에 올리지 않음. 여기서는 링크하지 않는다)
 
 ## 할 일
 
 ### 우선
-- [ ] **GitHub 에 push** — 커밋 16개가 로컬에만 있음 (2026-12-18 설정 커밋 + 2026-12-21 정리 15개, `origin/master` 보다 앞섬). 공개 전 확인할 것:
-  - 커밋 작성자 이메일이 공개됨 (원하면 GitHub noreply 주소로 변경)
+- [ ] **GitHub 에 push** — 2026-12-18 이후 커밋이 로컬에만 있음 (`origin/master` 보다 앞섬). push 전 보안 점검과 작성자 이메일 변경은 끝남
+  - 관련: [보안 점검 2026-12-21](docs/security.md#2026-12-21--첫-공개push-전-점검)
   - `docs/study/` 는 `.gitignore` 대상이라 올라가지 않음 (의도)
+- [ ] **GitHub 이메일 설정 확인** (GitHub 웹, 사용자가 직접) — Settings → Emails 에서 "Keep my email addresses private" 와 "Block command line pushes that expose my email" 켜기. 커밋에 개인 이메일이 다시 들어가는 것을 막음
+  - 관련: [보안 점검 — 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검)
 - [ ] **Gemini 3.8 Flash 불안정 대응 결정** — 2026-12-21 내내 시간 초과·503 반복 (Google 쪽 문제, 직접 호출해도 같음)
   - 선택지: `docs` 첫 후보를 Claude 로 바꾸기 / 타임아웃 45초 → 20~30초 / 그대로 두고 지켜보기
   - 정상 응답도 17~88초가 걸려서 20초 밑으로 내리면 정상 응답까지 끊길 수 있음
@@ -36,6 +39,14 @@
   - 관련: [docs/measurements/](docs/measurements/)
 - [ ] **실제 연결 점검 정기화** — 모델 폐기·파라미터 변경은 가짜 제공사 테스트로 못 잡음 (2026-12-21 두 건). 점검 스크립트로 만들지 검토
   - 관련: [측정 기록 해석](docs/measurements/2026-12-21_real-provider-smoke.md#해석)
+- [ ] **`/metrics`·`/readyz` 인증 여부** — 인증을 켜도 열려 있음. 로컬 전용이면 문제없지만 외부 운영 시 막거나 분리 필요
+  - 관련: [보안 — 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검), `src/gateway/api/health.py`
+- [ ] **요청 크기·`max_tokens` 상한** — 외부에 노출하면 큰 요청으로 비용을 남용할 수 있음
+  - 관련: [docs/security.md](docs/security.md), `src/gateway/schemas/openai.py`
+- [ ] **Docker 이미지 버전 고정** — `:latest` 대신 버전 태그 (재현성)
+  - 관련: [deploy/docker-compose.yml](deploy/docker-compose.yml)
+- [ ] **이미 공개된 첫 커밋(2026-12-16)의 작성자 이메일** — 바꾸려면 강제 push 로 공개 기록을 다시 써야 함. 하지 않기로 둠
+  - 관련: [docs/security.md](docs/security.md)
 - [ ] **타임아웃 자동 조정** — 지금은 고정 값. 지연 분포(P95)를 보고 정하는 방식은 하지 않음
   - 관련: [ADR-005 한계](docs/decisions/ADR-005-per-candidate-timeout.md#한계)
 
@@ -44,6 +55,12 @@
 ### 2026-12-21
 전체 기록: [측정 기록 2026-12-21 실제 제공사 연결 점검](docs/measurements/2026-12-21_real-provider-smoke.md)
 
+- [x] **push 전 보안 점검과 수정** — 기록 전체에 비밀 정보·개인정보 없음, 의존성 취약점 없음. Docker 포트가 모든 네트워크에 열려 인증 없이 제공사 키를 쓸 수 있던 문제 수정
+  - 기록: [docs/security.md](docs/security.md) (신규)
+  - 수정: [deploy/docker-compose.yml](deploy/docker-compose.yml) 포트 `127.0.0.1` 제한, [.dockerignore](.dockerignore) (신규), [main.py](src/gateway/main.py) 인증 꺼짐 경고, [README 실행 방법](README.md#실행-방법) 경고 2개
+  - 테스트: [test_api.py](tests/test_api.py) (110 → 112)
+- [x] **커밋 작성자 이메일을 GitHub noreply 주소로 변경** — push 전 커밋 전부 (날짜는 그대로). 저장소 설정 `user.email` 도 noreply 로
+  - 관련: [docs/security.md](docs/security.md)
 - [x] **가짜 제공사로 전체 점검** — lint, 테스트 96개, 엔드포인트(상태·모델 목록·채팅·스트리밍·오류·지표), 부하 테스트(AIMD+폴백 성공률 100%, P95 693ms)
   - 관련: [측정 기록 §1](docs/measurements/2026-12-21_real-provider-smoke.md#1-가짜-제공사-점검), [config/gateway.fake.yaml](config/gateway.fake.yaml)
 - [x] **pytest-asyncio 사용 중단 경고 제거** — `asyncio_default_fixture_loop_scope = "function"`

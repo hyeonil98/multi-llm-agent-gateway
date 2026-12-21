@@ -160,6 +160,10 @@ GATEWAY_CONFIG=config/gateway.fake.yaml docker compose -f deploy/docker-compose.
 # Grafana http://localhost:3000 (대시보드 "LLM Gateway"), Prometheus http://localhost:9090
 # 로컬 vLLM까지: docker compose -f deploy/docker-compose.yml --profile local up --build
 ```
+> **보안:** 게이트웨이 인증(`GATEWAY_API_KEYS`)은 기본값이 꺼져 있습니다. 그래서 모든 포트를 `127.0.0.1` 에만 엽니다.
+> 다른 기기에서 접속하게 하려면 먼저 `.env` 에 `GATEWAY_API_KEYS` 를 설정하세요. 인증 없이 외부에 열면 같은 네트워크의 누구나
+> 내 제공사 API 키로 LLM 을 호출할 수 있습니다. 인증이 꺼진 채 시작하면 경고 로그가 남습니다.
+> 인증을 켜도 `/metrics`, `/readyz` 는 열려 있으니 외부에 노출하지 마세요. ([보안 점검 기록](docs/security.md))
 
 **클라이언트에서 쓰기** — OpenAI SDK 의 `base_url` 만 바꿉니다.
 ```python
@@ -181,6 +185,9 @@ uv run python -m coding_agent.cli "작업 설명" --workspace .workspace/demo
 uv run python -m coding_agent.cli @eval/tasks/001-lru-cache/task.md --single dev   # 단일 모델로
 uv run python eval/run_eval.py --save                                              # 비교 평가
 ```
+> **주의:** 에이전트와 평가 스크립트는 **모델이 작성한 코드를 이 컴퓨터에서 그대로 실행**합니다(테스트 명령).
+> 작업 폴더 밖으로 파일을 쓰는 것은 막혀 있지만, 실행되는 코드 자체는 격리되지 않습니다.
+> 신뢰할 수 없는 작업 설명으로 돌릴 때는 컨테이너나 가상 머신 안에서 실행하세요.
 
 **엔드포인트**
 
@@ -209,7 +216,7 @@ prompts/          역할별 시스템 프롬프트
 eval/             에이전트 평가 과제와 스크립트
 scripts/loadtest.py   측정용 부하 테스트
 deploy/               docker compose, Prometheus, Grafana
-docs/                 ADR, 측정 기록, 제공사별 주의 사항
+docs/                 ADR, 측정 기록, 제공사별 주의 사항, 보안 점검
 TASKS.md              할 일과 완료 기록
 tests/                단위·통합 테스트 (가짜 HTTP 서버, 가짜 제공사)
 ```

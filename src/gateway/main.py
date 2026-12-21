@@ -115,6 +115,10 @@ def create_app(config: GatewayConfig | None = None, env: Mapping[str, str] | Non
         config = load_config(env.get("GATEWAY_CONFIG", "config/gateway.yaml"))
     setup_logging(config.server.log_level)
     gateway = build_gateway(config, env)
+    if not gateway.api_keys and gateway.runtimes:
+        # 인증이 꺼진 채 외부에 노출되면 누구나 내 제공사 키로 LLM 을 호출할 수 있다
+        log.warning("게이트웨이 인증이 꺼져 있음 (%s 비어 있음). 127.0.0.1 밖으로 노출하지 말 것",
+                    config.server.api_keys_env or "server.api_keys_env 미설정")
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:

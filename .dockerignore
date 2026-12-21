@@ -1,0 +1,26 @@
+# 이미지에 넣지 않을 것. 빌드 컨텍스트가 저장소 루트라서 비밀 정보와 로컬 파일을 걸러낸다.
+# 실제 설정(config/gateway.yaml)은 이미지에 굽지 않고 docker-compose.yml 이 실행할 때 마운트한다.
+
+# 비밀 정보, 로컬 설정
+.env
+.env.*
+!.env.example
+config/gateway.yaml
+config/agent.yaml
+
+# 로컬 기록, 개인 노트
+traces/
+.workspace/
+.eval_runs/
+docs/study/
+
+# 개발 도구, 캐시
+.git/
+.githooks/
+.idea/
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.ruff_cache/
+**/*.egg-info/
