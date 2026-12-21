@@ -87,7 +87,7 @@ def build_gateway(config: GatewayConfig, env: Mapping[str, str]) -> Gateway:
         metrics.circuit_state.labels(name).set(0)
 
     routes = {
-        alias: [Candidate(t.provider, t.model) for t in route.targets()]
+        alias: [Candidate(t.provider, t.model, route.timeout_for(t)) for t in route.targets()]
         for alias, route in config.models.items()
     }
     router = Router(routes, available=runtimes.keys())

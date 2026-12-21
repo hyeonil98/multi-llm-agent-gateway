@@ -4,7 +4,7 @@
 
     1. 서킷 브레이커가 막고 있으면 건너뜀            (outcome = circuit_open)
     2. AIMD 슬롯을 기다림. 시간 안에 못 얻으면 건너뜀 (outcome = concurrency_full)
-    3. 호출 (timeout_seconds 안에. 스트리밍은 첫 청크까지)
+    3. 호출 (후보의 timeout_seconds, 없으면 전역 값 안에. 스트리밍은 첫 청크까지)
     4. 결과를 AIMD 와 서킷에 알림
        - 성공 → 끝
        - ProviderError.fallback_ok 가 False (예: 400) → 바로 실패로 끝냄
@@ -148,6 +148,9 @@ class FallbackExecutor:
             log.info("attempt failed: %s %s", c, repr(err))
         self._gauge_in_flight(c.provider, rt)
 
+    def _timeout(self, c: Candidate) -> float:
+        return c.timeout_seconds if c.timeout_seconds is not None else self.timeout_seconds
+
     @staticmethod
     def _as_provider_error(e: BaseException, provider: str) -> ProviderError:
         if isinstance(e, ProviderError):
@@ -171,7 +174,7 @@ class FallbackExecutor:
             rt, lease = entered
             started = time.perf_counter()
             try:
-                resp = await asyncio.wait_for(rt.provider.chat(request, c.model), self.timeout_seconds)
+                resp = await asyncio.wait_for(rt.provider.chat(request, c.model), self._timeout(c))
             except asyncio.CancelledError:
                 self._finish(c, rt, lease, started, log_, None, cancelled=True)
                 raise
@@ -206,7 +209,7 @@ class FallbackExecutor:
             started = time.perf_counter()
             gen = rt.provider.chat_stream(request, c.model)
             try:
-                first = await asyncio.wait_for(gen.__anext__(), self.timeout_seconds)
+                first = await asyncio.wait_for(gen.__anext__(), self._timeout(c))
             except asyncio.CancelledError:
                 await _aclose(gen)
                 self._finish(c, rt, lease, started, log_, None, cancelled=True)

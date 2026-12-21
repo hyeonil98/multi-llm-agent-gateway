@@ -40,14 +40,22 @@ class ProviderConfig(_Strict):
 class Target(_Strict):
     provider: str
     model: str
+    # 이 후보 하나의 응답 대기 시간. 없으면 별칭의 값, 그것도 없으면 resilience.timeout_seconds
+    timeout_seconds: float | None = Field(default=None, gt=0)
 
 
 class ModelRoute(_Strict):
     primary: Target
     fallbacks: list[Target] = Field(default_factory=list)
+    # 이 별칭의 후보마다 적용할 응답 대기 시간. 느리거나 불안정한 제공사를 빨리 포기하고 폴백하려고 쓴다
+    timeout_seconds: float | None = Field(default=None, gt=0)
 
     def targets(self) -> list[Target]:
         return [self.primary, *self.fallbacks]
+
+    def timeout_for(self, target: Target) -> float | None:
+        """후보 값 > 별칭 값 순서로 고른다. 둘 다 없으면 None (전역 값을 쓴다)."""
+        return target.timeout_seconds if target.timeout_seconds is not None else self.timeout_seconds
 
 
 class Price(_Strict):
@@ -106,6 +114,13 @@ class GatewayConfig(_Strict):
             for t in route.targets():
                 if t.provider not in self.providers:
                     raise ValueError(f"models.{alias}: 정의되지 않은 provider '{t.provider}'")
+                # 어댑터의 HTTP 클라이언트가 전역 값으로 끊기 때문에 그보다 길게 잡아도 효과가 없다
+                limit = self.resilience.timeout_seconds
+                if (timeout := route.timeout_for(t)) is not None and timeout > limit:
+                    raise ValueError(
+                        f"models.{alias}: {t.provider}/{t.model} 의 timeout_seconds({timeout})가 "
+                        f"resilience.timeout_seconds({limit})보다 김"
+                    )
         for key in self.pricing:
             if "/" not in key:
                 raise ValueError(f"pricing 키는 'provider/model' 형식이어야 함: {key!r}")

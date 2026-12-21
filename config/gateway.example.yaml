@@ -45,7 +45,9 @@ models:
     fallbacks:
       - { provider: gemini, model: CHANGE_ME_gemini_model }
   docs:       # 문서
-    primary: { provider: gemini, model: CHANGE_ME_gemini_model }
+    # 후보마다 응답 대기 시간을 줄 수 있다. 느린 후보를 빨리 포기하고 폴백할 때 쓴다
+    # (별칭 전체에 줄 때는 primary 와 같은 들여쓰기에 timeout_seconds: N)
+    primary: { provider: gemini, model: CHANGE_ME_gemini_model, timeout_seconds: 45 }
     fallbacks:
       - { provider: claude, model: claude-haiku-5-5 }
 

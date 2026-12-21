@@ -47,3 +47,36 @@ def test_provider_options_env():
     assert provider_options("l", v, {"U": "http://env/v1"})["base_url"] == "http://env/v1"
     assert provider_options("l", v, {})["base_url"] == "http://fallback/v1"
     assert provider_options("l", ProviderConfig(type="vllm"), {}) is None
+
+
+def _timeout_cfg(route, global_timeout=60):
+    return GatewayConfig.model_validate({
+        "providers": {"a": {"type": "fake"}, "b": {"type": "fake"}},
+        "models": {"m": route},
+        "resilience": {"timeout_seconds": global_timeout},
+    })
+
+
+def test_alias_and_target_timeout():
+    cfg = _timeout_cfg({
+        "primary": {"provider": "a", "model": "x", "timeout_seconds": 10},
+        "fallbacks": [{"provider": "b", "model": "y"}],
+        "timeout_seconds": 20,
+    })
+    route = cfg.models["m"]
+    assert [route.timeout_for(t) for t in route.targets()] == [10, 20]  # 후보 값 > 별칭 값
+
+
+def test_timeout_defaults_to_none():
+    route = _timeout_cfg({"primary": {"provider": "a", "model": "x"}}).models["m"]
+    assert route.timeout_for(route.primary) is None
+
+
+@pytest.mark.parametrize("route", [
+    {"primary": {"provider": "a", "model": "x"}, "timeout_seconds": 61},
+    {"primary": {"provider": "a", "model": "x", "timeout_seconds": 61}},
+    {"primary": {"provider": "a", "model": "x"}, "timeout_seconds": 0},
+])
+def test_invalid_timeout_rejected(route):
+    with pytest.raises(ValidationError):
+        _timeout_cfg(route)

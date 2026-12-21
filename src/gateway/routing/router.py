@@ -19,6 +19,8 @@ log = logging.getLogger(__name__)
 class Candidate:
     provider: str
     model: str
+    # 이 후보의 응답 대기 시간(초). None 이면 FallbackExecutor 의 전역 값
+    timeout_seconds: float | None = None
 
     def __str__(self) -> str:
         return f"{self.provider}/{self.model}"

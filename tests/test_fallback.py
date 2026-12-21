@@ -189,3 +189,24 @@ async def test_stream_client_disconnect_releases_slot():
     assert rts["b"].limiter.in_flight == 0
     assert log.attempts[-1].outcome == "cancelled"
     assert rts["b"].breaker.state is State.CLOSED
+
+
+async def test_candidate_timeout_overrides_global():
+    # 전역 10초여도 후보 timeout 0.05초에 포기하고 다음 후보로 넘어간다
+    a = Hanging("a")
+    b = FakeProvider("b", latency_ms=0)
+    ex, _ = executor(a, b, timeout=10.0)
+    started = asyncio.get_running_loop().time()
+    _, c, log = await ex.chat(REQ, [Candidate("a", "a-model", 0.05), Candidate("b", "b-model")])
+    assert c.provider == "b"
+    assert [x.outcome for x in log.attempts] == ["timeout", "success"]
+    assert asyncio.get_running_loop().time() - started < 1.0
+
+
+async def test_candidate_timeout_applies_to_stream_first_chunk():
+    a = Hanging("a")
+    b = FakeProvider("b", latency_ms=0)
+    ex, _ = executor(a, b, timeout=10.0)
+    stream, c, log, _ = await ex.open_stream(REQ, [Candidate("a", "a-model", 0.05), Candidate("b", "b-model")])
+    assert [ch async for ch in stream]
+    assert c.provider == "b" and log.attempts[0].outcome == "timeout"
