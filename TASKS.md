@@ -26,12 +26,12 @@
   - 관련: [평가 기록 (중단) — 해석](docs/measurements/2026-12-23_164654_agent-eval-aborted.md#해석), [config/agent.yaml](config/agent.yaml), [제공사별 주의 사항 — OpenAI](docs/provider-notes.md#openai-gpt)
 - [ ] **과제 007~012 평가 다시 실행** — 2026-12-23 실행은 4/12 에서 중단(사용자 요청). 위 잘림 대응 뒤 `--tasks 007…012 --repeat 2 --no-docs --save` 로 처음부터. 1회차 통과가 3/4 로 높아 다시 천장일 수 있음
   - 관련: [평가 기록 (중단)](docs/measurements/2026-12-23_164654_agent-eval-aborted.md), [평가 절차 — 6. 실행 절차](docs/eval-protocol.md#6-실행-절차)
-- [ ] **README "문제" 의 코딩 에이전트 항목을 직접 겪은 상황으로** — `<!-- TODO -->` 남아 있음 (본인 경험이라 직접 작성)
-  - 관련: [README 1. 문제](README.md#1-문제)
-- [ ] **Grafana 대시보드 캡처** — README §4 에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
-  - 관련: [README 4. 결과](README.md#4-결과), [deploy/grafana/dashboards/](deploy/grafana/dashboards/README.md)
+- [ ] **README "왜 만들었나" 의 코딩 에이전트 항목을 직접 겪은 상황으로** — `<!-- TODO -->` 남아 있음 (본인 경험이라 직접 작성)
+  - 관련: [README 왜 만들었나](README.md#왜-만들었나)
+- [ ] **Grafana 대시보드 캡처** — README "측정 결과"에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
+  - 관련: [README 측정 결과](README.md#측정-결과), [deploy/grafana/dashboards/](deploy/grafana/dashboards/README.md)
 - [ ] **`pricing` 채우기** (`config/gateway.yaml`) — 비어 있어 비용이 "알 수 없음"(`gateway_cost_unknown_total`)으로 집계됨. 에이전트 평가의 비용 칸도 이 때문에 미집계. 공식 가격표 기준으로 claude / gpt / gemini 모델 가격 입력
-  - 관련: [README 결정 — 가격표에 없는 모델](README.md#3-결정)
+  - 관련: [README 결정 — 가격표에 없는 모델](README.md#설계-결정)
 - [ ] **로컬 vLLM 후보 정리** — `default`, `cheap` 에 `CHANGE_ME_local_model` 이 남아 있음. vLLM 서버가 없으면 provider 가 꺼져 후보에서 빠지지만, 켜면 404 가 남
   - 관련: [config/gateway.example.yaml](config/gateway.example.yaml), [ADR-004](docs/decisions/ADR-004-model-not-found-fallback.md)
 - [ ] **중복 테스트 별칭 정리** — 모델 이름 변경 후 `gpt-test` = `gpt55-test`, `gemini-test` = `gemini38-test` 가 같은 모델
@@ -91,23 +91,23 @@
   - 테스트: [test_eval_criteria.py](tests/test_eval_criteria.py), [test_eval_tasks.py](tests/test_eval_tasks.py) (참고 구현으로 숨은 테스트 검증) (116 → 139)
 - [x] **절차 첫 적용 평가** — 과제 6개 × 2모드. 둘 다 6/6 → **구분 불가**. 토큰 차이(0.56배)는 1회차 무작위성 때문으로 판단
   - 기록: [docs/measurements/2026-12-21_220840_agent-eval.md](docs/measurements/2026-12-21_220840_agent-eval.md) (신규)
-  - 관련: [README 4. 결과](README.md#4-결과)
-- [x] **코딩 에이전트 평가** — roles vs single, 과제 2개. 둘 다 숨은 테스트 100%, 과제당 지적 0.5 vs 2.5, 폴백 2회(문서 단계 Gemini). README §4 표 채움
+  - 관련: [README 측정 결과](README.md#측정-결과)
+- [x] **코딩 에이전트 평가** — roles vs single, 과제 2개. 둘 다 숨은 테스트 100%, 과제당 지적 0.5 vs 2.5, 폴백 2회(문서 단계 Gemini). README 측정 결과 표 채움
   - 기록: [docs/measurements/2026-12-21_215229_agent-eval.md](docs/measurements/2026-12-21_215229_agent-eval.md) (신규)
-  - 관련: [README 4. 결과](README.md#4-결과)
+  - 관련: [README 측정 결과](README.md#측정-결과)
 - [x] **`temperature`·`top_p` 400 대응 (`drop_params`)** — 평가 첫 실행이 개발 단계 첫 호출에서 멈춤. Claude Sonnet 5.5·GPT-5.5 모두 기본값이 아닌 샘플링 파라미터 거절. 제공사 설정으로 그 제공사에만 빼고 보냄
   - 결정: [ADR-006](docs/decisions/ADR-006-drop-params.md) (신규)
   - 코드: [config.py](src/gateway/config.py) `drop_params`, [routing/fallback.py](src/gateway/routing/fallback.py) `ProviderRuntime.prepare()`, [main.py](src/gateway/main.py)
   - 설정: [config/gateway.example.yaml](config/gateway.example.yaml) (claude, gpt)
   - 테스트: [test_fallback.py](tests/test_fallback.py), [test_config.py](tests/test_config.py) (112 → 116)
-  - 문서: [제공사별 주의 사항](docs/provider-notes.md), [README 3. 결정](README.md#3-결정)
+  - 문서: [제공사별 주의 사항](docs/provider-notes.md), [README 설계 결정](README.md#설계-결정)
 - [x] **README 결과 갱신** — §4 에 부하 테스트 숫자와 해석, 실제 제공사 점검 결과, 실제 연결에서만 드러난 문제 3가지와 대응(ADR 링크). §2 비교 항목을 실제 측정 모드에 맞춤
-  - 관련: [README 4. 결과](README.md#4-결과), [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md)
+  - 관련: [README 측정 결과](README.md#측정-결과), [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md)
 - [x] **GitHub push** — `e8919b7..66ed414` (17개, 작성자 noreply). `docs/study/` 는 올라가지 않음 (의도)
   - 관련: [보안 점검 2026-12-21](docs/security.md#2026-12-21--첫-공개push-전-점검)
 - [x] **push 전 보안 점검과 수정** — 기록 전체에 비밀 정보·개인정보 없음, 의존성 취약점 없음. Docker 포트가 모든 네트워크에 열려 인증 없이 제공사 키를 쓸 수 있던 문제 수정
   - 기록: [docs/security.md](docs/security.md) (신규)
-  - 수정: [deploy/docker-compose.yml](deploy/docker-compose.yml) 포트 `127.0.0.1` 제한, [.dockerignore](.dockerignore) (신규), [main.py](src/gateway/main.py) 인증 꺼짐 경고, [README 실행 방법](README.md#실행-방법) 경고 2개
+  - 수정: [deploy/docker-compose.yml](deploy/docker-compose.yml) 포트 `127.0.0.1` 제한, [.dockerignore](.dockerignore) (신규), [main.py](src/gateway/main.py) 인증 꺼짐 경고, [README 실행 방법](README.md#실행과-설정) 경고 2개
   - 테스트: [test_api.py](tests/test_api.py) (110 → 112)
 - [x] **커밋 작성자 이메일을 GitHub noreply 주소로 변경** — push 전 커밋 전부 (날짜는 그대로). 저장소 설정 `user.email` 도 noreply 로
   - 관련: [docs/security.md](docs/security.md)
@@ -133,7 +133,7 @@
 - [x] **실제 제공사 호출 확인** — Claude·GPT 정상(일반·스트리밍). 404·타임아웃·503 폴백, 서킷 OPEN 동작 확인. Gemini 는 불안정 (위 "할 일")
   - 관련: [측정 기록 §3](docs/measurements/2026-12-21_real-provider-smoke.md#3-수정-후-다시-확인)
 - [x] **문서 갱신** — README 결정 항목(404 폴백, 타임아웃)·측정 링크·구조, ADR-003, 새 문서 4개(ADR-004, ADR-005, 측정 기록, 제공사별 주의 사항)
-  - 관련: [README.md](README.md#3-결정)
+  - 관련: [README.md](README.md#설계-결정)
 - [x] 테스트 96개 → 110개, lint 통과
 - [x] **커밋 정리 (로컬)** — 미커밋 상태였던 프로젝트 전체를 모듈 단위 11개 + 오늘 작업 4개, 총 15개 커밋으로 나눔. 커밋마다 그 시점 파일만으로 ruff·pytest 통과 확인 (테스트 29 → 110)
   - 오늘 작업은 "실제 점검에서 발견 → 결정(ADR) → 수정" 순서가 기록에 남도록 따로 커밋
