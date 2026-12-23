@@ -19,11 +19,9 @@
   - 관련: [보안 점검에서 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검)
 
 ### 보통
-- [ ] **평가 기록 보완**
-  - 검수 지적의 내용과 형식 오류가 난 원문을 실행 기록에 남긴다. 지금은 009에서 무엇이 잘못됐는지 되짚어 볼 수 없다.
-  - 관련: [평가 절차의 지표](docs/eval-protocol.md#2-지표), [run_eval.py](eval/run_eval.py)
 - [ ] **1회차에서 실제로 실패하는 과제 찾기**
-  - 007~012도 형식 문제를 빼면 1회차에 12/12로 모두 통과한다. 1회차만 돌려(실행당 약 $0.07) 실패하는 과제를 모은 뒤 두 방식을 비교한다.
+  - 007~012도 형식 문제를 빼면 1회차에 12/12로 모두 통과한다. 더 어려운 013~018을 만들어 두었다.
+  - 남은 일: `run_eval.py`에 1회차만 돌리는 옵션을 넣고 013~018을 돌려(유료) 실패하는 과제를 고른 뒤 두 방식을 비교한다.
   - 관련: [평가 기록, 다음에 바꿀 것](docs/measurements/2026-12-24_020047_agent-eval.md#다음에-바꿀-것), [과제 형식](eval/tasks/README.md)
 - [ ] **Gemini 가격 바꾸기 (2027-01-01)**
   - 입력 0.75 → 1.50, 출력 3.75 → 7.50. `config/gateway.yaml`과 예시 설정을 둘 다 고친다.
@@ -70,6 +68,13 @@
 ## 완료
 
 ### 2026-12-24
+- [x] **어려운 평가 과제 6개 추가 (013~018)**: 정규식, 스프레드시트, 비동기 캐시, 트랜잭션 저장소 버그 수정, 반복 일정, 병합 셀 표
+  - 참고 풀이에 흔한 실수 42개를 하나씩 넣어 숨은 테스트가 잡는지 확인했다. 놓친 것 중 빈틈이던 하나는 테스트를 추가했고, 나머지 셋은 결과가 같거나 명세가 정하지 않은 입력이다
+  - 관련: [과제 목록](eval/tasks/README.md), [평가 절차, 변경 이력](docs/eval-protocol.md#변경-이력)
+- [x] **평가 기록 보완**: 검수 지적의 내용, 형식이 틀린 답의 원문, 중단된 이유를 실행 기록에 남김. 끝 표시가 없어 버려진 파일도 기록함
+  - 코드: [orchestrator.py](src/coding_agent/orchestrator.py), [tracelog.py](src/coding_agent/tracelog.py)
+  - 테스트: [test_orchestrator.py](tests/agent/test_orchestrator.py)
+  - 관련: [보안 점검의 운영 원칙](docs/security.md)
 - [x] **평가에서 찾은 버그 두 개 수정**: 파일 앞뒤에 섞인 코드 블록 표시와 `===`를 지움(문서 파일은 제외). 에이전트가 중단된 실행은 절차대로 실패로 셈
   - 코드: [workspace.py](src/coding_agent/workspace.py) `parse_files`, [run_eval.py](eval/run_eval.py)
   - 테스트: [test_workspace.py](tests/agent/test_workspace.py), [test_run_eval.py](tests/test_run_eval.py) (172 → 183)

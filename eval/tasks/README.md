@@ -25,6 +25,12 @@ NNN-이름/
 | 010-csv-parse | hard | implement | 따옴표 안 줄바꿈 그대로, 닫는 따옴표 뒤 글자, 오류 줄 번호(여는 따옴표·레코드 시작) |
 | 011-business-hours | hard | implement | 점심 제외, 구간 끝에서 멈춤, 0초는 그대로, 공휴일 |
 | 012-template-blocks | hard | implement | `starter/` 엔진에 if/for 추가, 태그만 있는 줄 제거, 가림·복원, 가장 안쪽 미닫힘 줄 |
+| 013-regex-setops | hard | implement | 교집합·부정이 있는 정규식, `~`의 우선순위, 가장 긴 매치, 지수 시간 금지, 오류 위치 |
+| 014-spreadsheet | hard | implement | 적힌 참조만으로 순환 판정, 첫 오류 규칙, 행 삽입·삭제 때 `$`·범위·글 안의 참조 |
+| 015-loading-cache | hard | implement | 같은 키 읽기 공유, 마지막 하나까지 취소될 때만 취소, 읽는 중 무효화, 정리 기다리기 |
+| 016-fix-txn-store | hard | bugfix | `starter/` 패키지에 버그 10여 개 (세이브포인트, 삭제 충돌, `None` 값, 사본, 오래된 버전 정리), 기존 테스트는 통과 |
+| 017-recurrence | hard | implement | 서머타임의 없는 시각·두 번 있는 시각, 월요일 시작 격주, 자르는 순서 (`until` → `count` → 제외일) |
+| 018-table-spans | hard | implement | 병합 셀 배치, 폭·높이 나누는 순서, 가로선 자리의 글, 교차점 글자, 한글 폭 |
 
 - 에이전트가 끝난 뒤 `tests/`만 작업 폴더의 `_eval_tests/`로 복사해 실행하고, 통과 여부를 기록한다.
 - `tests/test_eval_tasks.py`가 커밋마다 참고 구현으로 숨은 테스트를 돌려, 과제 자체가 틀리지 않았는지 확인한다.
