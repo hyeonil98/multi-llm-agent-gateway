@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from gateway.providers.base import BadRequest, ModelNotFound, Provider, RateLimited, ServerError
+from gateway.providers.base import BadRequest, BillingError, ModelNotFound, Provider, RateLimited, ServerError
 from gateway.providers.fake import FakeProvider
 from gateway.resilience.aimd import AIMDLimiter
 from gateway.resilience.circuit_breaker import CircuitBreaker, State
@@ -109,6 +109,37 @@ async def test_model_not_found_falls_back_in_stream():
     chunks = [ch async for ch in stream]
     assert c.provider == "b" and chunks
     assert log.attempts[0].outcome == "model_not_found"
+
+
+def out_of_credit(name):
+    return Failing(name, BillingError("Your credit balance is too low", provider=name, status_code=402))
+
+
+async def test_billing_error_falls_back():
+    a = out_of_credit("a")
+    b = FakeProvider("b", latency_ms=0)
+    ex, rts = executor(a, b)
+    for _ in range(3):  # 서킷 기준(2회)을 넘겨도 열리지 않아야 한다
+        _, c, log = await ex.chat(REQ, cands("a", "b"))
+        assert c.provider == "b"
+        assert [x.outcome for x in log.attempts] == ["billing_error", "success"]
+    assert rts["a"].breaker.state is State.CLOSED
+    assert rts["a"].limiter.limit == 2  # 과부하가 아니므로 AIMD 그대로
+
+
+async def test_billing_error_falls_back_in_stream():
+    ex, _ = executor(out_of_credit("a"), FakeProvider("b", latency_ms=0))
+    stream, c, log, _ = await ex.open_stream(REQ, cands("a", "b"))
+    assert [ch async for ch in stream]
+    assert c.provider == "b"
+    assert log.attempts[0].outcome == "billing_error"
+
+
+async def test_billing_error_everywhere_returns_402():
+    ex, _ = executor(out_of_credit("a"), out_of_credit("b"))
+    with pytest.raises(AllCandidatesFailed) as ei:
+        await ex.chat(REQ, cands("a", "b"))
+    assert ei.value.last_error.http_status == 402
 
 
 async def test_open_circuit_is_skipped():

@@ -17,8 +17,8 @@
   `src/gateway/providers/gpt.py` 가 클라이언트가 어느 이름으로 보내든 `max_completion_tokens` 로 바꿔 보낸다.
   vLLM 등 다른 OpenAI 호환 서버는 `max_tokens` 를 그대로 보낸다.
 - 2026-12-21: gpt-5.5 는 `temperature` 의 기본값(1) 외에는 400 ("Only the default (1) value is supported"), `top_p` 는 아예 400 ("not supported with this model"). `drop_params: [temperature, top_p]`.
-- 크레딧이 없으면 **429** (`rate_limit_error`) 를 준다. 진짜 rate limit 과 같은 코드라 AIMD 한도가 줄고 서킷 실패로 센다.
-  메시지 "You have no credits remaining" 으로 구분한다.
+- 크레딧이 없으면 **429** (`rate_limit_error`) 를 준다. 진짜 rate limit 과 같은 코드라 메시지 "You have no credits remaining" 으로 구분한다.
+  2026-12-24 부터 `BillingError` 로 분류해 폴백하고 AIMD·서킷에는 반영하지 않는다 ([ADR-007](decisions/ADR-007-billing-error-fallback.md)).
 
 ## Google (Gemini)
 - 2026-12-21: `gemini-2.5-pro` 는 신규 사용자에게 제공 중단 (404). API 가 `gemini-3.8-flash` 를 권한다.
@@ -29,6 +29,8 @@
 
 ## Anthropic (Claude)
 - `max_tokens` 가 필수다. 요청에 없으면 `options.default_max_tokens` (기본 설정 4096) 를 쓴다.
+- 결제 문제는 [공식 문서](https://platform.claude.com/docs/en/api/errors)에 **402** (`billing_error`) 로 나온다. 잔액이 없으면 메시지가 "Your credit balance is too low to access the Anthropic API" 다.
+  이 메시지가 400 으로 와도 `BillingError` 로 보고 폴백한다 ([ADR-007](decisions/ADR-007-billing-error-fallback.md)). 실제 잔액 부족 응답은 아직 재현하지 않았다.
 - 과부하는 529 로 알린다 (`ServerError(overload=True)`).
 - 2026-12-21: claude-sonnet-5-5 는 기본값이 아닌 `temperature`·`top_p` 에 400 ("`temperature` is deprecated for this model"). Anthropic 문서 기준 최신 모델 공통. `drop_params: [temperature, top_p]`.
 - 2026-12-21 점검: `claude-sonnet-5-5`, `claude-haiku-5-5` 정상 (약 0.6~2초).

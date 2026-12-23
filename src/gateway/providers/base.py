@@ -100,6 +100,18 @@ class AuthError(ProviderError):
     error_type = "authentication_error"
 
 
+class BillingError(ProviderError):
+    """402 또는 크레딧 소진. 그 제공사 계정의 결제 문제.
+
+    요청은 멀쩡하고 계정은 제공사마다 따로라서 다른 후보로는 성공할 수 있다 → 폴백한다.
+    제공사가 아프거나 바쁜 게 아니므로 AIMD·circuit breaker 에는 반영하지 않는다.
+    """
+
+    breaker_failure = False
+    http_status = 402
+    error_type = "billing_error"
+
+
 class ModelNotFound(ProviderError):
     """404. 그 제공사에 모델이 없음 (폐기·이름 오타·계정에 미제공).
 
@@ -121,6 +133,19 @@ class BadRequest(ProviderError):
     error_type = "invalid_request_error"
 
 
+# 크레딧 소진을 400 이나 429 로 주는 경우가 있어 메시지로 구분한다. (docs/provider-notes.md)
+# "exceeded your current quota" 는 넣지 않는다: 잠깐의 요청 한도 초과에도 쓰는 문구라 결제 문제로 단정할 수 없다.
+_OUT_OF_CREDIT_PHRASES = (
+    "credit balance is too low",  # Anthropic
+    "no credits remaining",       # OpenAI
+)
+
+
+def _is_out_of_credit(message: str) -> bool:
+    text = message.lower()
+    return any(phrase in text for phrase in _OUT_OF_CREDIT_PHRASES)
+
+
 def classify_http_error(
     status_code: int,
     message: str,
@@ -130,6 +155,8 @@ def classify_http_error(
 ) -> ProviderError:
     """제공사의 HTTP 에러 응답을 공통 에러로 바꾼다. 모든 provider 가 이 함수를 쓴다."""
     kw = {"provider": provider, "status_code": status_code}
+    if status_code == 402 or (status_code in (400, 429) and _is_out_of_credit(message)):
+        return BillingError(message, **kw)
     if status_code == 429:
         return RateLimited(message, retry_after=retry_after, **kw)
     if status_code in (401, 403):

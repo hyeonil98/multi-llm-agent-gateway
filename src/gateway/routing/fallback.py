@@ -26,6 +26,7 @@ from gateway.observability.metrics import GatewayMetrics
 from gateway.providers.base import (
     AuthError,
     BadRequest,
+    BillingError,
     ModelNotFound,
     Provider,
     ProviderError,
@@ -95,6 +96,8 @@ def outcome_of(err: ProviderError) -> str:
         return "timeout"
     if isinstance(err, AuthError):
         return "auth_error"
+    if isinstance(err, BillingError):
+        return "billing_error"
     if isinstance(err, BadRequest):
         return "bad_request"
     if isinstance(err, ModelNotFound):

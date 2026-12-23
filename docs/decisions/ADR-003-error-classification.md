@@ -1,7 +1,7 @@
 # ADR-003: 제공사 에러를 세 가지 속성으로 분류한다
 
 - 날짜: 2026-12-17
-- 상태: 채택 (2026-12-21 404 분류 변경 → [ADR-004](ADR-004-model-not-found-fallback.md))
+- 상태: 채택 (2026-12-21 404 분류 변경 → [ADR-004](ADR-004-model-not-found-fallback.md), 2026-12-24 결제 오류 분리 → [ADR-007](ADR-007-billing-error-fallback.md))
 
 ## 맥락
 폴백, AIMD, 서킷 브레이커가 모두 "이 실패를 어떻게 다룰지" 판단해야 한다. 제공사마다 에러 코드와 형식이 다르다
@@ -17,6 +17,7 @@ provider 가 모든 실패를 `ProviderError` 하위 클래스로 바꾸고, 각
 | ServerError (5xx, 503/529 는 overload) | O | △ | O |
 | AuthError (401/403) | O | X | X |
 | ModelNotFound (404) — [ADR-004](ADR-004-model-not-found-fallback.md) | O | X | X |
+| BillingError (402, 크레딧 소진 메시지) — [ADR-007](ADR-007-billing-error-fallback.md) | O | X | X |
 | BadRequest (400/422) | X | X | X |
 
 ## 이유

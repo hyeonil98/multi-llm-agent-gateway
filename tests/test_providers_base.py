@@ -5,6 +5,7 @@ import pytest
 from gateway.providers.base import (
     AuthError,
     BadRequest,
+    BillingError,
     ModelNotFound,
     ProviderTimeout,
     RateLimited,
@@ -25,6 +26,7 @@ from gateway.providers.base import (
         (401, AuthError, True, False, False),
         (403, AuthError, True, False, False),
         (400, BadRequest, False, False, False),
+        (402, BillingError, True, False, False),
         (404, ModelNotFound, True, False, False),
         (422, BadRequest, False, False, False),
     ],
@@ -52,3 +54,17 @@ def test_rate_limited_keeps_retry_after():
 )
 def test_parse_retry_after(value, expected):
     assert parse_retry_after(value) == expected
+
+
+@pytest.mark.parametrize(
+    "status, message, cls",
+    [
+        (400, "Your credit balance is too low to access the Anthropic API.", BillingError),
+        (429, "You have no credits remaining", BillingError),
+        # 결제 문제로 단정할 수 없는 것은 원래 분류 그대로
+        (400, "messages: field required", BadRequest),
+        (429, "You exceeded your current quota", RateLimited),
+    ],
+)
+def test_out_of_credit_is_detected_by_message(status, message, cls):
+    assert type(classify_http_error(status, message, provider="p")) is cls

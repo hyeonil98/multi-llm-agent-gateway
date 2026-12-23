@@ -1,6 +1,6 @@
 # TASKS
 
-게이트웨이 작업 목록. 마지막 갱신: 2026-12-23
+게이트웨이 작업 목록. 마지막 갱신: 2026-12-24
 
 **갱신 규칙**
 - 끝난 일은 날짜와 함께 "완료"로 옮기고, 새로 찾은 일은 "할 일"에 적는다.
@@ -60,6 +60,12 @@
   - 관련: [ADR-005 한계](docs/decisions/ADR-005-per-candidate-timeout.md#한계)
 
 ## 완료
+
+### 2026-12-24
+- [x] **결제 오류도 폴백** — 402 와 크레딧 소진 메시지(400·429)를 `BillingError` 로 분리. 전에는 402·400 이 `BadRequest` 라 다음 후보가 있어도 바로 실패했다. AIMD·서킷에는 반영하지 않음
+  - 결정: [ADR-007](docs/decisions/ADR-007-billing-error-fallback.md) (신규), [ADR-003](docs/decisions/ADR-003-error-classification.md) 분류 표, [제공사별 주의 사항](docs/provider-notes.md)
+  - 코드: [base.py](src/gateway/providers/base.py), [fallback.py](src/gateway/routing/fallback.py)
+  - 테스트: [test_providers_base.py](tests/test_providers_base.py), [test_fallback.py](tests/test_fallback.py)
 
 ### 2026-12-23
 - [x] **평가 과제를 더 어렵게** — hard 과제 6개 추가 (007 여러 파일 버그 수정, 012 기존 코드에 기능 추가, 008~011 긴 명세). 기존 코드는 `starter/` 로 작업 폴더에 복사
