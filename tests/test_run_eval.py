@@ -83,7 +83,7 @@ def test_full_flow_rescues_and_counts_cost(run):
     assert "참고용" in text
 
 
-def test_agent_abort_counts_as_failure_even_if_hidden_tests_pass(run):
+def test_agent_abort_counts_as_failure_even_if_hidden_tests_pass(run, tmp_path):
     # 평가 절차 2절: 에이전트 중단은 남은 코드가 숨은 테스트를 통과해도 실패로 센다
     code, text = run(abort_on_fix=True)
     assert code == 0
@@ -92,6 +92,9 @@ def test_agent_abort_counts_as_failure_even_if_hidden_tests_pass(run):
     assert text.count("| 0 | 0 | 1 |\n") == 2  # 폴백 0, 살림 0, 망침 1
     assert "| hard | 0/1 | 0/1 |" in text
     assert text.count("O (agent:AgentError, 실패로 셈)") == 2  # 채점 결과 자체는 숨기지 않는다
+    trace = "".join(p.read_text(encoding="utf-8") for p in tmp_path.rglob("roles_*.jsonl"))
+    assert '"raw": "고쳤습니다."' in trace  # 원인을 되짚을 원문
+    assert "\"error\": \"developer output has no" in trace
 
 
 def test_infra_failures_stop_early_without_verdict(run):

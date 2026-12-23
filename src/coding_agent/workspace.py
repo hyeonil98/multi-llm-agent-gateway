@@ -25,6 +25,7 @@ from pathlib import Path
 
 _FILE_BLOCK = re.compile(r"^=== FILE: (?P<path>.+?) ===\n(?P<body>.*?)^=== END FILE ===",
                          re.S | re.M)
+_FILE_HEADER = re.compile(r"^=== FILE: ", re.M)
 _OPEN_FENCE = re.compile(r"```[\w+-]*")
 # 코드 블록이나 === 로 시작하고 끝나는 것이 정상일 수 있는 문서 파일
 _TEXT_SUFFIXES = {".md", ".markdown", ".rst", ".txt"}
@@ -56,6 +57,11 @@ def _strip_leftovers(path: str, body: str) -> str:
 def parse_files(text: str) -> dict[str, str]:
     files = ((m.group("path").strip(), m.group("body")) for m in _FILE_BLOCK.finditer(text))
     return {path: _strip_leftovers(path, body) for path, body in files}
+
+
+def lost_blocks(text: str) -> int:
+    """시작 표시는 있는데 끝 표시가 없어 파일로 꺼내지 못한 블록 수."""
+    return len(_FILE_HEADER.findall(text)) - len(_FILE_BLOCK.findall(text))
 
 
 @dataclass

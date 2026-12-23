@@ -1,10 +1,13 @@
 """오케스트레이터: 개발 → 검수(수정 필요) → 수정 → 검수(통과) → 문서, 최대 반복, 테스트 우선."""
 
+import pytest
+
 from coding_agent.gateway_client import Completion
-from coding_agent.orchestrator import Orchestrator
+from coding_agent.orchestrator import AgentError, Orchestrator
+from coding_agent.review import ReviewParseError
 from coding_agent.roles import Role
 from coding_agent.tracelog import TraceLog, load
-from coding_agent.workspace import Workspace
+from coding_agent.workspace import UnsafePath, Workspace
 
 ROLES = {
     "developer": Role("developer", "dev", "dev prompt"),
@@ -98,3 +101,48 @@ def test_develop_first_then_refine_on_fork(tmp_path):
     assert r.passed and r.rounds == 2 and r.calls == 3  # 검수 2 + 수정 1, 1회차 개발은 세지 않음
     assert "return a - b" in ws.read_all()["add.py"]
     assert "return a + b" in fork.read_all()["add.py"]
+
+
+def events(trace, name):
+    return [e for e in load(trace.path) if e["event"] == name]
+
+
+def test_trace_keeps_review_issues(tmp_path):
+    orch, _, _, trace = make(tmp_path, {"dev": [CODE_V1, CODE_V2], "review": [FIX, PASS], "docs": ["d"]})
+    orch.run("task")
+    first, second = events(trace, "review")
+    assert first["issue_list"] == [{"severity": "high", "category": "bug", "file": "add.py", "line": 2,
+                                    "message": "빼기를 하고 있음"}]
+    assert second["issue_list"] == []
+    assert not events(trace, "format_error")
+    assert "return a - b" not in trace.path.read_text(encoding="utf-8")  # 정상 출력의 본문은 남기지 않는다
+
+
+@pytest.mark.parametrize("answer, exc, error", [
+    ("고쳤습니다.", AgentError, "no file blocks"),
+    ("=== FILE: a.py ===\nx = 1\n", AgentError, "1 unclosed file block(s)"),
+    ("=== FILE: ../a.py ===\nx = 1\n=== END FILE ===\n", UnsafePath, "path escapes workspace: ../a.py"),
+])
+def test_trace_keeps_raw_text_of_bad_developer_output(tmp_path, answer, exc, error):
+    orch, _, _, trace = make(tmp_path, {"dev": [CODE_V1, answer], "review": [FIX], "docs": []})
+    with pytest.raises(exc):
+        orch.run("task")
+    (e,) = events(trace, "format_error")
+    assert (e["role"], e["step"], e["round"], e["error"], e["raw"]) == ("developer", "fix", 1, error, answer)
+
+
+def test_trace_warns_when_only_some_files_are_closed(tmp_path):
+    # 닫힌 파일은 그대로 쓰고 계속 진행하지만, 하나를 잃었다는 기록은 남긴다
+    orch, _, ws, trace = make(tmp_path, {
+        "dev": [CODE_V2 + "=== FILE: b.py ===\nx = 1\n"], "review": [PASS], "docs": ["d"]})
+    assert orch.run("task").passed
+    assert "b.py" not in ws.read_all()
+    assert events(trace, "format_error")[0]["error"] == "1 unclosed file block(s)"
+
+
+def test_trace_keeps_both_bad_reviews(tmp_path):
+    orch, _, _, trace = make(tmp_path, {"dev": [CODE_V2], "review": ["좋아요", "정말 좋아요"], "docs": []})
+    with pytest.raises(ReviewParseError):
+        orch.run("task")
+    assert [(e["step"], e["raw"]) for e in events(trace, "format_error")] == [
+        ("review", "좋아요"), ("review_retry", "정말 좋아요")]

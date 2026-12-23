@@ -20,7 +20,7 @@ from coding_agent.gateway_client import ChatClient, Completion
 from coding_agent.review import ReviewIssue, ReviewParseError, ReviewResult, parse_review
 from coding_agent.roles import Role
 from coding_agent.tracelog import TraceLog
-from coding_agent.workspace import TestRun, Workspace, parse_files
+from coding_agent.workspace import TestRun, UnsafePath, Workspace, lost_blocks, parse_files
 
 
 @dataclass
@@ -78,12 +78,26 @@ class Orchestrator:
     def _develop(self, user: str, step: str, round_: int) -> list[str]:
         c = self._call("developer", user, step, round_)
         files = parse_files(c.text)
+        lost = lost_blocks(c.text)
+        if lost:
+            self._format_error("developer", step, round_, c, f"{lost} unclosed file block(s)")
         if not files:
+            if not lost:
+                self._format_error("developer", step, round_, c, "no file blocks")
             raise AgentError("developer output has no '=== FILE: ... ===' blocks")
         if c.finish_reason == "length":
             # 출력이 잘렸으면 마지막 파일이 불완전할 수 있다
             self.trace.write("warning", step=step, round=round_, message="developer output truncated")
-        return self.ws.write_files(files)
+        try:
+            return self.ws.write_files(files)
+        except UnsafePath as e:
+            self._format_error("developer", step, round_, c, str(e))
+            raise
+
+    def _format_error(self, role: str, step: str, round_: int, c: Completion, error: str) -> None:
+        """형식이 틀린 답은 원문을 남긴다. 원문이 없으면 왜 실패했는지 나중에 알 수 없다."""
+        self.trace.write("format_error", step=step, round=round_, role=role, error=error,
+                         finish_reason=c.finish_reason, raw=c.text)
 
     def _review(self, task: str, tests: TestRun | None, round_: int) -> ReviewResult:
         test_part = (f"\n\n## 테스트 결과 (exit {tests.exit_code})\n```\n{tests.output}\n```"
@@ -93,11 +107,16 @@ class Orchestrator:
         c = self._call("reviewer", user, "review", round_)
         try:
             return parse_review(c.text)
-        except ReviewParseError:
+        except ReviewParseError as e:
+            self._format_error("reviewer", "review", round_, c, str(e))
             # 형식이 깨지면 한 번만 다시 요청한다
             retry = user + "\n\n이전 답이 JSON 형식이 아니었습니다. 설명 없이 JSON 객체 하나만 출력하세요."
             c = self._call("reviewer", retry, "review_retry", round_)
-            return parse_review(c.text)
+            try:
+                return parse_review(c.text)
+            except ReviewParseError as e2:
+                self._format_error("reviewer", "review_retry", round_, c, str(e2))
+                raise
 
     # ------------------------------------------------------------------ 실행
 
@@ -133,7 +152,8 @@ class Orchestrator:
             self.trace.write("review", round=round_, verdict=review.verdict, passed=passed,
                              tests_failed=tests_failed, issues=len(review.issues),
                              blocking=len(review.blocking),
-                             categories=dict(Counter(i.category for i in review.issues)))
+                             categories=dict(Counter(i.category for i in review.issues)),
+                             summary=review.summary, issue_list=[i.model_dump() for i in review.issues])
             if passed:
                 r.passed = True
                 break

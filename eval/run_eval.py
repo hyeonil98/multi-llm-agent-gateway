@@ -117,13 +117,13 @@ def main() -> int:
         trace = TraceLog(trace_dir, run_id=f"shared_{suffix}")
         orch0 = new_orch(base_roles, base, trace)
         t0 = time.monotonic()
-        shared_status = "ok"
+        shared_status, shared_error = "ok", None
         try:
             orch0.develop_first(task)
         except INFRA_ERRORS as e:
-            shared_status = f"infra:{type(e).__name__}"
+            shared_status, shared_error = f"infra:{type(e).__name__}", str(e)
         except (AgentError, ValueError) as e:
-            shared_status = f"agent:{type(e).__name__}"
+            shared_status, shared_error = f"agent:{type(e).__name__}", str(e)
         shared_wall = time.monotonic() - t0
         spent[0] += orch0._result.cost_usd
         shared_tokens = orch0._result.tokens
@@ -136,7 +136,7 @@ def main() -> int:
             first["passed"] += first_ok
         first["tokens"] += shared_tokens
         first["wall_s"] += shared_wall
-        trace.write("eval_first", task=name, rep=rep, status=shared_status,
+        trace.write("eval_first", task=name, rep=rep, status=shared_status, error=shared_error,
                     hidden_tests_passed=first_ok, tokens=shared_tokens, wall_s=round(shared_wall, 1),
                     cost_usd=round(shared_cost, 6), cost_unknown_calls=shared_unknown)
         print(f"[{suffix}] 1회차 {shared_status} 숨은 테스트 {'O' if first_ok else 'X'} "
@@ -148,15 +148,15 @@ def main() -> int:
             ws = base.fork(run_root / mode / suffix)
             trace = TraceLog(trace_dir, run_id=f"{mode}_{suffix}")
             orch = new_orch(mode_roles[mode], ws, trace)
-            status = shared_status
+            status, error = shared_status, shared_error
             t0 = time.monotonic()
             if status == "ok":
                 try:
                     orch.refine(task)
                 except INFRA_ERRORS as e:
-                    status = f"infra:{type(e).__name__}"
+                    status, error = f"infra:{type(e).__name__}", str(e)
                 except (AgentError, ValueError) as e:  # 형식 오류 등 에이전트 쪽 실패 → 실패로 센다
-                    status = f"agent:{type(e).__name__}"
+                    status, error = f"agent:{type(e).__name__}", str(e)
             wall = shared_wall + time.monotonic() - t0
             r = orch._result
             spent[0] += r.cost_usd
@@ -165,8 +165,9 @@ def main() -> int:
             hidden_ok = not status.startswith("infra:") and score(ws, task_dir, cfg.test_timeout_seconds)
             # 에이전트가 중단되면 남은 코드가 숨은 테스트를 통과해도 실패로 센다 (평가 절차 2절)
             passed = hidden_ok and status == "ok"
-            trace.write("eval", task=name, mode=mode, rep=rep, status=status, first_passed=first_ok,
-                        hidden_tests_passed=hidden_ok, passed=passed, wall_s=round(wall, 1), tokens=tokens,
+            trace.write("eval", task=name, mode=mode, rep=rep, status=status, error=error,
+                        first_passed=first_ok, hidden_tests_passed=hidden_ok, passed=passed,
+                        wall_s=round(wall, 1), tokens=tokens,
                         cost_usd=round(run_cost, 6), cost_unknown_calls=run_unknown)
 
             s.runs += 1
