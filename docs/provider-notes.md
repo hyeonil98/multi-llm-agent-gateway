@@ -24,6 +24,7 @@
 - 2026-12-21: `gemini-2.5-pro` 는 신규 사용자에게 제공 중단 (404). API 가 `gemini-3.8-flash` 를 권한다.
 - 2026-12-21: `gemini-3.8-flash` 가 과부하로 불안정. 성공해도 17~88초, 그 외 503 "high demand" 또는 무응답.
   `docs` 별칭은 Gemini 후보에 45초 타임아웃을 걸어 Claude 로 폴백한다 ([ADR-005](decisions/ADR-005-per-candidate-timeout.md)).
+- 2026-12-24: 새 키로 짧은 요청 7번 모두 성공 (1.7~5.9초). 빨라진 원인은 모른다 ([재점검 기록](measurements/2026-12-24_gemini-recheck.md)).
 - 생각(thinking) 토큰은 `usageMetadata.thoughtsTokenCount` 로 따로 오지만 출력 요금으로 청구된다. 어댑터가 completion 토큰에 더한다.
 - 외부 이미지 URL 은 읽지 못한다. `data:` URL 만 지원.
 

@@ -16,18 +16,12 @@
 ### 우선
 - [ ] **GitHub 이메일 설정 확인** (GitHub 웹, 사용자가 직접) — Settings → Emails 에서 "Keep my email addresses private" 와 "Block command line pushes that expose my email" 켜기. 커밋에 개인 이메일이 다시 들어가는 것을 막음
   - 관련: [보안 점검 — 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검)
-- [ ] **Gemini 3.8 Flash 불안정 대응 결정** — 2026-12-21 내내 시간 초과·503 반복 (Google 쪽 문제, 직접 호출해도 같음)
-  - 선택지: `docs` 첫 후보를 Claude 로 바꾸기 / 타임아웃 45초 → 20~30초 / 그대로 두고 지켜보기
-  - 정상 응답도 17~88초가 걸려서 20초 밑으로 내리면 정상 응답까지 끊길 수 있음
-  - 근거: [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md#gemini-38-flash-무응답-원인-확인), [제공사별 주의 사항](docs/provider-notes.md#google-gemini), [ADR-005](docs/decisions/ADR-005-per-candidate-timeout.md)
 
 ### 보통
 - [ ] **검수·개발 응답 `max_tokens` 잘림 대응** — (설정 상향 완료: 개발·검수 16384. 재실행에서 잘림이 사라졌는지 확인하면 완료) 2026-12-23 평가에서 GPT-5.5 검수 9번 중 2번, Sonnet 검수 5번 중 1번, 수정 2번 중 1번이 `finish_reason: length`. 검수는 JSON 이 깨져 재시도 호출이 생김. 검수 4096 / 개발 8192 상향 검토. 평가 조건이 바뀌므로 변경 이력에 먼저 기록
   - 관련: [평가 기록 (중단) — 해석](docs/measurements/2026-12-23_164654_agent-eval-aborted.md#해석), [config/agent.yaml](config/agent.yaml), [제공사별 주의 사항 — OpenAI](docs/provider-notes.md#openai-gpt)
 - [ ] **과제 007~012 평가 다시 실행** — 2026-12-23 실행은 4/12 에서 중단(사용자 요청). 위 잘림 대응 뒤 `--tasks 007…012 --repeat 2 --no-docs --save` 로 처음부터. 1회차 통과가 3/4 로 높아 다시 천장일 수 있음
   - 관련: [평가 기록 (중단)](docs/measurements/2026-12-23_164654_agent-eval-aborted.md), [평가 절차 — 6. 실행 절차](docs/eval-protocol.md#6-실행-절차)
-- [ ] **README "왜 만들었나" 의 코딩 에이전트 항목을 직접 겪은 상황으로** — `<!-- TODO -->` 남아 있음 (본인 경험이라 직접 작성)
-  - 관련: [README 왜 만들었나](README.md#왜-만들었나)
 - [ ] **Grafana 대시보드 캡처** — README "측정 결과"에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
   - 관련: [README 측정 결과](README.md#측정-결과), [deploy/grafana/dashboards/](deploy/grafana/dashboards/README.md)
 - [ ] **`pricing` 채우기** (`config/gateway.yaml`) — 비어 있어 비용이 "알 수 없음"(`gateway_cost_unknown_total`)으로 집계됨. 에이전트 평가의 비용 칸도 이 때문에 미집계. 공식 가격표 기준으로 claude / gpt / gemini 모델 가격 입력
@@ -38,8 +32,8 @@
   - 관련: [제공사별 주의 사항](docs/provider-notes.md)
 
 ### 검토
-- [ ] **크레딧 부족 429 를 별도로 분류할지** — OpenAI 는 크레딧이 없어도 429 를 줘서 AIMD 가 한도를 줄이고 서킷 실패로 셈. 실제로는 과부하가 아니라 계정 문제(AuthError 와 비슷)
-  - 관련: [ADR-003](docs/decisions/ADR-003-error-classification.md), [제공사별 주의 사항](docs/provider-notes.md#openai-gpt), `src/gateway/providers/base.py`
+- [ ] **스트리밍에서 `x-gateway-attempts` 헤더가 비는 것** — 첫 후보가 바로 성공하면 빈 값. 의도한 동작인지 확인하고 고치거나 문서에 적기
+  - 관련: [재점검 기록 — 발견](docs/measurements/2026-12-24_gemini-recheck.md#발견), [chat.py](src/gateway/api/chat.py)
 - [ ] **실제 제공사로 소량 부하 테스트** — 지금 [scripts/loadtest.py](scripts/loadtest.py) 는 가짜 제공사만 씀. 비용이 드니 요청 수를 작게
   - 관련: [docs/measurements/](docs/measurements/)
 - [ ] **실제 연결 점검 정기화** — 모델 폐기·파라미터 변경은 가짜 제공사 테스트로 못 잡음 (2026-12-21 두 건). 점검 스크립트로 만들지 검토
@@ -62,6 +56,10 @@
 ## 완료
 
 ### 2026-12-24
+- [x] **Gemini 3.8 Flash 불안정 대응 결정** — 새 키로 재점검, 7번 모두 성공(1.7~5.9초). `docs` 는 Gemini 우선·45초 타임아웃 유지. 빨라진 원인은 확인 못 함
+  - 측정: [2026-12-24 재점검](docs/measurements/2026-12-24_gemini-recheck.md) (신규), 근거: [ADR-005](docs/decisions/ADR-005-per-candidate-timeout.md)
+- [x] **README 개편** — 결과와 빠른 시작을 앞으로 옮기고, "왜 만들었나"를 직접 겪은 상황으로 작성. 없는 워크플로를 가리키던 CI 배지 삭제
+  - 관련: [README 왜 만들었나](README.md#왜-만들었나), [examples/](examples/)
 - [x] **결제 오류도 폴백** — 402 와 크레딧 소진 메시지(400·429)를 `BillingError` 로 분리. 전에는 402·400 이 `BadRequest` 라 다음 후보가 있어도 바로 실패했다. AIMD·서킷에는 반영하지 않음
   - 결정: [ADR-007](docs/decisions/ADR-007-billing-error-fallback.md) (신규), [ADR-003](docs/decisions/ADR-003-error-classification.md) 분류 표, [제공사별 주의 사항](docs/provider-notes.md)
   - 코드: [base.py](src/gateway/providers/base.py), [fallback.py](src/gateway/routing/fallback.py)
