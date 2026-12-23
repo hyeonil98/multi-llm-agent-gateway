@@ -25,6 +25,7 @@ import os
 import shutil
 import sys
 import time
+import traceback
 from pathlib import Path
 
 import httpx
@@ -56,6 +57,11 @@ def score(ws: Workspace, task_dir: Path, timeout: float) -> bool:
     return run.ok
 
 
+def cost_text(usd: float, unknown_calls: int) -> str:
+    """가격표에 없는 호출이 섞이면 실제보다 싸 보이므로 빠진 호출 수를 함께 적는다."""
+    return f"${usd:.3f}" + (f" (+모름 {unknown_calls}회)" if unknown_calls else "")
+
+
 def difficulty(task_dir: Path) -> str:
     meta = task_dir / "meta.yaml"
     return yaml.safe_load(meta.read_text(encoding="utf-8")).get("difficulty", "?") if meta.exists() else "?"
@@ -68,6 +74,7 @@ def main() -> int:
     ap.add_argument("--modes", default="roles,single")
     ap.add_argument("--single-alias", default="dev")
     ap.add_argument("--repeat", type=int, default=1, help="과제마다 반복 횟수")
+    ap.add_argument("--max-cost-usd", type=float, help="누적 비용이 이 값에 닿으면 다음 과제를 시작하지 않음")
     ap.add_argument("--out", default=str(ROOT / ".eval_runs"), help="작업 폴더들을 만들 위치")
     ap.add_argument("--save", action="store_true", help="docs/measurements/ 에 결과 저장")
     ap.add_argument("--no-docs", action="store_true", help="문서 단계를 건너뜀 (숨은 테스트 채점에 영향 없음)")
@@ -89,6 +96,8 @@ def main() -> int:
     first = {"runs": 0, "passed": 0, "tokens": 0, "wall_s": 0.0}  # 공유 1회차
     rescued = {m: 0 for m in modes}  # 1회차 실패 → 최종 통과
     broken = {m: 0 for m in modes}   # 1회차 통과 → 최종 실패
+    cost = {m: [0.0, 0] for m in modes}  # [USD, 가격을 모르는 호출 수]. 토큰처럼 공유 1회차 몫을 포함
+    spent = [0.0]  # 실제로 쓴 비용 (공유 1회차는 한 번만 센다)
     run_root = Path(args.out) / stamp
 
     def new_orch(roles, ws, trace):
@@ -96,99 +105,128 @@ def main() -> int:
                             test_command=cfg.test_command, test_timeout=cfg.test_timeout_seconds,
                             write_docs=not args.no_docs)
 
-    for name in names:
+    def run_unit(name: str, rep: int) -> None:
         task_dir = TASKS_DIR / name
         task = (task_dir / "task.md").read_text(encoding="utf-8")
         diff = difficulty(task_dir)
-        for rep in range(1, args.repeat + 1):
-            suffix = f"{name}_r{rep}"
-            # 1. 공유 1회차
-            base = Workspace(run_root / "shared" / suffix)
-            if (task_dir / "starter").is_dir():
-                shutil.copytree(task_dir / "starter", base.root, dirs_exist_ok=True)
-            trace = TraceLog(trace_dir, run_id=f"shared_{suffix}")
-            orch0 = new_orch(base_roles, base, trace)
+        suffix = f"{name}_r{rep}"
+        # 1. 공유 1회차
+        base = Workspace(run_root / "shared" / suffix)
+        if (task_dir / "starter").is_dir():
+            shutil.copytree(task_dir / "starter", base.root, dirs_exist_ok=True)
+        trace = TraceLog(trace_dir, run_id=f"shared_{suffix}")
+        orch0 = new_orch(base_roles, base, trace)
+        t0 = time.monotonic()
+        shared_status = "ok"
+        try:
+            orch0.develop_first(task)
+        except INFRA_ERRORS as e:
+            shared_status = f"infra:{type(e).__name__}"
+        except (AgentError, ValueError) as e:
+            shared_status = f"agent:{type(e).__name__}"
+        shared_wall = time.monotonic() - t0
+        spent[0] += orch0._result.cost_usd
+        shared_tokens = orch0._result.tokens
+        shared_cost, shared_unknown = orch0._result.cost_usd, orch0._result.cost_unknown_calls
+        first_ok = False
+        if not shared_status.startswith("infra:"):
+            first_ok = score(base.fork(run_root / "first_scored" / suffix), task_dir,
+                             cfg.test_timeout_seconds)
+            first["runs"] += 1
+            first["passed"] += first_ok
+        first["tokens"] += shared_tokens
+        first["wall_s"] += shared_wall
+        trace.write("eval_first", task=name, rep=rep, status=shared_status,
+                    hidden_tests_passed=first_ok, tokens=shared_tokens, wall_s=round(shared_wall, 1),
+                    cost_usd=round(shared_cost, 6), cost_unknown_calls=shared_unknown)
+        print(f"[{suffix}] 1회차 {shared_status} 숨은 테스트 {'O' if first_ok else 'X'} "
+              f"({shared_tokens:,} 토큰, {shared_wall:.0f}s)", flush=True)
+
+        # 2. 모드별 이어가기
+        for mode in modes:
+            s = stats[mode]
+            ws = base.fork(run_root / mode / suffix)
+            trace = TraceLog(trace_dir, run_id=f"{mode}_{suffix}")
+            orch = new_orch(mode_roles[mode], ws, trace)
+            status = shared_status
             t0 = time.monotonic()
-            shared_status = "ok"
-            try:
-                orch0.develop_first(task)
-            except INFRA_ERRORS as e:
-                shared_status = f"infra:{type(e).__name__}"
-            except (AgentError, ValueError) as e:
-                shared_status = f"agent:{type(e).__name__}"
-            shared_wall = time.monotonic() - t0
-            shared_tokens = orch0._result.tokens
-            first_ok = False
-            if not shared_status.startswith("infra:"):
-                first_ok = score(base.fork(run_root / "first_scored" / suffix), task_dir,
-                                 cfg.test_timeout_seconds)
-                first["runs"] += 1
-                first["passed"] += first_ok
-            first["tokens"] += shared_tokens
-            first["wall_s"] += shared_wall
-            trace.write("eval_first", task=name, rep=rep, status=shared_status,
-                        hidden_tests_passed=first_ok, tokens=shared_tokens, wall_s=round(shared_wall, 1))
-            print(f"[{suffix}] 1회차 {shared_status} 숨은 테스트 {'O' if first_ok else 'X'} "
-                  f"({shared_tokens:,} 토큰, {shared_wall:.0f}s)", flush=True)
+            if status == "ok":
+                try:
+                    orch.refine(task)
+                except INFRA_ERRORS as e:
+                    status = f"infra:{type(e).__name__}"
+                except (AgentError, ValueError) as e:  # 형식 오류 등 에이전트 쪽 실패 → 실패로 센다
+                    status = f"agent:{type(e).__name__}"
+            wall = shared_wall + time.monotonic() - t0
+            r = orch._result
+            spent[0] += r.cost_usd
+            tokens = shared_tokens + r.tokens
+            run_cost, run_unknown = shared_cost + r.cost_usd, shared_unknown + r.cost_unknown_calls
+            hidden_ok = not status.startswith("infra:") and score(ws, task_dir, cfg.test_timeout_seconds)
+            trace.write("eval", task=name, mode=mode, rep=rep, status=status, first_passed=first_ok,
+                        hidden_tests_passed=hidden_ok, wall_s=round(wall, 1), tokens=tokens,
+                        cost_usd=round(run_cost, 6), cost_unknown_calls=run_unknown)
 
-            # 2. 모드별 이어가기
-            for mode in modes:
-                s = stats[mode]
-                ws = base.fork(run_root / mode / suffix)
-                trace = TraceLog(trace_dir, run_id=f"{mode}_{suffix}")
-                orch = new_orch(mode_roles[mode], ws, trace)
-                status = shared_status
-                t0 = time.monotonic()
-                if status == "ok":
-                    try:
-                        orch.refine(task)
-                    except INFRA_ERRORS as e:
-                        status = f"infra:{type(e).__name__}"
-                    except (AgentError, ValueError) as e:  # 형식 오류 등 에이전트 쪽 실패 → 실패로 센다
-                        status = f"agent:{type(e).__name__}"
-                wall = shared_wall + time.monotonic() - t0
-                r = orch._result
-                tokens = shared_tokens + r.tokens
-                hidden_ok = not status.startswith("infra:") and score(ws, task_dir, cfg.test_timeout_seconds)
-                trace.write("eval", task=name, mode=mode, rep=rep, status=status, first_passed=first_ok,
-                            hidden_tests_passed=hidden_ok, wall_s=round(wall, 1), tokens=tokens)
+            s.runs += 1
+            if status.startswith("infra:"):
+                s.infra_errors += 1
+            else:
+                s.agent_errors += status.startswith("agent:")
+                s.passed += hidden_ok
+                rescued[mode] += hidden_ok and not first_ok
+                broken[mode] += first_ok and not hidden_ok
+                d = by_diff.setdefault((mode, diff), [0, 0])
+                d[0] += hidden_ok
+                d[1] += 1
+            s.tokens += tokens
+            cost[mode][0] += run_cost
+            cost[mode][1] += run_unknown
+            s.wall_s += wall
+            s.rounds += r.rounds
+            s.issues += r.issues_total
+            s.fallbacks += r.fallbacks
 
-                s.runs += 1
-                if status.startswith("infra:"):
-                    s.infra_errors += 1
-                else:
-                    s.agent_errors += status.startswith("agent:")
-                    s.passed += hidden_ok
-                    rescued[mode] += hidden_ok and not first_ok
-                    broken[mode] += first_ok and not hidden_ok
-                    d = by_diff.setdefault((mode, diff), [0, 0])
-                    d[0] += hidden_ok
-                    d[1] += 1
-                s.tokens += tokens
-                s.wall_s += wall
-                s.rounds += r.rounds
-                s.issues += r.issues_total
-                s.fallbacks += r.fallbacks
+            cats = " ".join(f"{c}:{r.issues_by_category[c]}" for c in CATEGORIES if r.issues_by_category[c])
+            infra = status.startswith("infra:")
+            mark = "-" if infra else ("O" if hidden_ok else "X")
+            note = "" if status == "ok" else f" ({status})"
+            rows.append(f"| {name} | {diff} | {mode} | {rep} | {'-' if infra else ('O' if first_ok else 'X')} | "
+                        f"{mark}{note} | {'O' if r.passed else 'X'} | "
+                        f"{r.rounds} | {r.issues_total} | {cats or '-'} | {r.fallbacks} | "
+                        f"{tokens:,} | {cost_text(run_cost, run_unknown)} | {wall:.0f} |")
+            print(rows[-1], flush=True)
 
-                cats = " ".join(f"{c}:{r.issues_by_category[c]}" for c in CATEGORIES if r.issues_by_category[c])
-                infra = status.startswith("infra:")
-                mark = "-" if infra else ("O" if hidden_ok else "X")
-                note = "" if status == "ok" else f" ({status})"
-                rows.append(f"| {name} | {diff} | {mode} | {rep} | {'-' if infra else ('O' if first_ok else 'X')} | "
-                            f"{mark}{note} | {'O' if r.passed else 'X'} | "
-                            f"{r.rounds} | {r.issues_total} | {cats or '-'} | {r.fallbacks} | "
-                            f"{tokens:,} | {wall:.0f} |")
-                print(rows[-1], flush=True)
+    units = [(name, rep) for name in names for rep in range(1, args.repeat + 1)]
+    stopped = ""  # 끝까지 못 간 이유. 비어 있지 않으면 판정하지 않는다
+    for done, (name, rep) in enumerate(units, 1):
+        try:
+            run_unit(name, rep)
+        except KeyboardInterrupt:
+            stopped = f"사용자 중단 ({name}_r{rep} 도중)"
+        except Exception as e:  # noqa: BLE001 - 이미 쓴 비용의 결과를 잃지 않도록 여기까지를 보고한다
+            traceback.print_exc()
+            stopped = f"오류 {type(e).__name__} ({name}_r{rep} 도중)"
+        print(f"진행 {done}/{len(units)}, 누적 비용 ${spent[0]:.2f}", flush=True)
+        if not stopped and done < len(units):
+            # 인프라 중단이 허용치를 넘으면 끝까지 돌려도 무효이므로 더 쓰지 않는다
+            limit = Criteria().max_infra_error_rate * len(units)
+            if any(s.infra_errors > limit for s in stats.values()):
+                stopped = f"인프라 중단이 허용치 초과 ({done}/{len(units)} 실행 뒤)"
+            elif args.max_cost_usd is not None and spent[0] >= args.max_cost_usd:
+                stopped = f"비용 상한 ${args.max_cost_usd:g} 도달 ({done}/{len(units)} 실행 뒤)"
+        if stopped:
+            break
 
     header = ("| 과제 | 난이도 | 모드 | 반복 | 1회차 숨은 테스트 | 최종 숨은 테스트 | 검수 통과 | "
-              "검수 횟수 | 지적 수 | 지적 분류 | 폴백 | 토큰 | 시간 s |\n" + "|---" * 13 + "|")
-    summary = ["| 모드 | 통과율 | 인프라 중단 | 에이전트 중단 | 실행당 토큰 | 실행당 시간 s | 평균 검수 횟수 | "
-               "실행당 지적 | 폴백 합계 | 검수로 살림 | 검수로 망침 |",
-               "|---|---|---|---|---|---|---|---|---|---|---|"]
+              "검수 횟수 | 지적 수 | 지적 분류 | 폴백 | 토큰 | 비용 | 시간 s |\n" + "|---" * 14 + "|")
+    summary = ["| 모드 | 통과율 | 인프라 중단 | 에이전트 중단 | 실행당 토큰 | 실행당 비용 | 실행당 시간 s | "
+               "평균 검수 횟수 | 실행당 지적 | 폴백 합계 | 검수로 살림 | 검수로 망침 |",
+               "|---" * 12 + "|"]
     for mode, s in stats.items():
         n = max(s.runs, 1)
         summary.append(f"| {mode} | {s.pass_rate * 100:.0f}% ({s.passed}/{s.valid_runs}) | {s.infra_errors} | "
-                       f"{s.agent_errors} | {s.tokens // n:,} | {s.wall_s / n:.0f} | {s.rounds / n:.1f} | "
+                       f"{s.agent_errors} | {s.tokens // n:,} | {cost_text(cost[mode][0] / n, cost[mode][1])} | "
+                       f"{s.wall_s / n:.0f} | {s.rounds / n:.1f} | "
                        f"{s.issues / n:.1f} | {s.fallbacks} | {rescued[mode]} | {broken[mode]} |")
     diffs = [d for d in ("easy", "medium", "hard", "?") if any(k[1] == d for k in by_diff)]
     diff_table = ["| 난이도 | " + " | ".join(modes) + " |", "|---|" + "---|" * len(modes)]
@@ -197,13 +235,19 @@ def main() -> int:
         diff_table.append(f"| {d} | " + " | ".join(cells) + " |")
 
     verdict_md = ""
-    if "roles" in stats and "single" in stats:
+    if stopped:
+        verdict_md = f"## 판정: 없음 (중단)\n\n- {stopped}. 끝까지 돌지 않아 결론을 내지 않는다\n"
+    elif "roles" in stats and "single" in stats:
         c = Criteria()
         v = judge(stats["roles"], stats["single"], len(names), c)
         ratio = (f"{stats['roles'].tokens / stats['single'].tokens:.2f}배" if stats["single"].tokens
                  else "계산 불가")
+        roles_usd, single_usd = cost["roles"][0], cost["single"][0]
+        cost_ratio = (f"{roles_usd / single_usd:.2f}배" if single_usd and not cost["roles"][1] + cost["single"][1]
+                      else "계산 불가 (가격을 모르는 호출이 있거나 비용이 0)")
         verdict_md = (f"## 판정: {v.label}\n\n" + "".join(f"- {x}\n" for x in v.reasons) +
                       f"- 토큰: roles 는 single 의 {ratio}\n"
+                      f"- 비용: roles 는 single 의 {cost_ratio}\n"
                       "- 기준 ([평가 절차](../eval-protocol.md#4-판정-규칙)): "
                       f"인프라 중단 {c.max_infra_error_rate:.0%} 이하, "
                       f"과제 {c.min_tasks}개 이상, 우세는 통과 수 {c.min_pass_diff} 이상 "
@@ -215,7 +259,8 @@ def main() -> int:
                 f"- 실행당 토큰 {first['tokens'] // fr:,}, 실행당 시간 {first['wall_s'] / fr:.0f}s "
                 "(모드별 토큰·시간에 포함됨)\n"
                 "- 검수로 살림: 1회차 실패 → 최종 통과. 검수로 망침: 1회차 통과 → 최종 실패\n")
-    text = (verdict_md + first_md + "\n## 모드별\n\n" + "\n".join(summary) + "\n\n## 난이도별 통과\n\n" +
+    spent_md = f"\n- 전체 실제 비용: ${spent[0]:.2f} (공유 1회차는 한 번만 셈)\n"
+    text = (verdict_md + spent_md + first_md + "\n## 모드별\n\n" + "\n".join(summary) + "\n\n## 난이도별 통과\n\n" +
             "\n".join(diff_table) + "\n\n## 실행별\n\n" + header + "\n" + "\n".join(rows) + "\n")
     print("\n" + text)
     print(f"실행 기록: {trace_dir}")
@@ -232,7 +277,7 @@ def main() -> int:
                         f"## 해석\n\n(사람이 적는다: 판정의 원인, 과제별로 갈린 곳, 다음에 바꿀 것)\n",
                         encoding="utf-8")
         print(f"saved: {path.relative_to(ROOT)}")
-    return 0
+    return 1 if stopped else 0
 
 
 if __name__ == "__main__":

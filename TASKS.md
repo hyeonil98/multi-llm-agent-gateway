@@ -20,12 +20,12 @@
 ### 보통
 - [ ] **검수·개발 응답 `max_tokens` 잘림 대응** — (설정 상향 완료: 개발·검수 16384. 재실행에서 잘림이 사라졌는지 확인하면 완료) 2026-12-23 평가에서 GPT-5.5 검수 9번 중 2번, Sonnet 검수 5번 중 1번, 수정 2번 중 1번이 `finish_reason: length`. 검수는 JSON 이 깨져 재시도 호출이 생김. 검수 4096 / 개발 8192 상향 검토. 평가 조건이 바뀌므로 변경 이력에 먼저 기록
   - 관련: [평가 기록 (중단) — 해석](docs/measurements/2026-12-23_164654_agent-eval-aborted.md#해석), [config/agent.yaml](config/agent.yaml), [제공사별 주의 사항 — OpenAI](docs/provider-notes.md#openai-gpt)
-- [ ] **과제 007~012 평가 다시 실행** — 2026-12-23 실행은 4/12 에서 중단(사용자 요청). 위 잘림 대응 뒤 `--tasks 007…012 --repeat 2 --no-docs --save` 로 처음부터. 1회차 통과가 3/4 로 높아 다시 천장일 수 있음
+- [ ] **과제 007~012 평가 다시 실행** — 2026-12-23 실행은 4/12 에서 중단(사용자 요청). 실행 전 점검 완료(2026-12-24). 명령은 평가 절차 6절, 처음부터 다시. 1회차 통과가 3/4 로 높아 다시 천장일 수 있음
   - 관련: [평가 기록 (중단)](docs/measurements/2026-12-23_164654_agent-eval-aborted.md), [평가 절차 — 6. 실행 절차](docs/eval-protocol.md#6-실행-절차)
 - [ ] **Grafana 대시보드 캡처** — README "측정 결과"에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
   - 관련: [README 측정 결과](README.md#측정-결과), [deploy/grafana/dashboards/](deploy/grafana/dashboards/README.md)
-- [ ] **`pricing` 채우기** (`config/gateway.yaml`) — 비어 있어 비용이 "알 수 없음"(`gateway_cost_unknown_total`)으로 집계됨. 에이전트 평가의 비용 칸도 이 때문에 미집계. 공식 가격표 기준으로 claude / gpt / gemini 모델 가격 입력
-  - 관련: [README 결정 — 가격표에 없는 모델](README.md#설계-결정)
+- [ ] **Gemini 가격 바꾸기 (2027-01-01)** — 입력 0.75 → 1.50, 출력 3.75 → 7.50. `config/gateway.yaml` 과 예시 설정 둘 다
+  - 관련: [제공사별 주의 사항 — 가격](docs/provider-notes.md#가격), [config/gateway.example.yaml](config/gateway.example.yaml)
 - [ ] **로컬 vLLM 후보 정리** — `default`, `cheap` 에 `CHANGE_ME_local_model` 이 남아 있음. vLLM 서버가 없으면 provider 가 꺼져 후보에서 빠지지만, 켜면 404 가 남
   - 관련: [config/gateway.example.yaml](config/gateway.example.yaml), [ADR-004](docs/decisions/ADR-004-model-not-found-fallback.md)
 - [ ] **중복 테스트 별칭 정리** — 모델 이름 변경 후 `gpt-test` = `gpt55-test`, `gemini-test` = `gemini38-test` 가 같은 모델
@@ -56,6 +56,13 @@
 ## 완료
 
 ### 2026-12-24
+- [x] **평가 실행 전 점검** — 결과를 망치거나 돈을 낭비할 문제 5개 수정: 평가 중 다른 모델로 폴백, 긴 검수가 180초에 끊김, 깨진 출력에 평가 전체가 죽음, 중단 시 결과 유실, 비용 상한 없음
+  - 절차: [평가 절차 — 6. 실행 절차](docs/eval-protocol.md#6-실행-절차), [변경 이력](docs/eval-protocol.md#변경-이력)
+  - 설정: [gateway.eval.yaml](config/gateway.eval.yaml), [agent.eval.yaml](config/agent.eval.yaml) (신규)
+  - 테스트: [test_run_eval.py](tests/test_run_eval.py) (신규, 모델 호출 없이 평가 전체 흐름 확인), [test_workspace.py](tests/agent/test_workspace.py)
+- [x] **`pricing` 채우기, 평가 결과에 비용 추가** — Claude·GPT·Gemini 공식 가격 입력. 실제 호출 3번으로 비용 헤더가 토큰 수 × 가격과 일치함을 확인. 평가 결과표에 비용 칸이 없던 것도 추가
+  - 가격과 한계: [제공사별 주의 사항 — 가격](docs/provider-notes.md#가격), 절차: [평가 절차 — 변경 이력](docs/eval-protocol.md#변경-이력)
+  - 코드: [run_eval.py](eval/run_eval.py), 지난 실행 비용: [평가 기록 (중단) — 비용](docs/measurements/2026-12-23_164654_agent-eval-aborted.md#비용-2026-12-24-에-사후-계산)
 - [x] **Gemini 3.8 Flash 불안정 대응 결정** — 새 키로 재점검, 7번 모두 성공(1.7~5.9초). `docs` 는 Gemini 우선·45초 타임아웃 유지. 빨라진 원인은 확인 못 함
   - 측정: [2026-12-24 재점검](docs/measurements/2026-12-24_gemini-recheck.md) (신규), 근거: [ADR-005](docs/decisions/ADR-005-per-candidate-timeout.md)
 - [x] **README 개편** — 결과와 빠른 시작을 앞으로 옮기고, "왜 만들었나"를 직접 겪은 상황으로 작성. 없는 워크플로를 가리키던 CI 배지 삭제

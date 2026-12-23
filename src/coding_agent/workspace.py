@@ -117,10 +117,11 @@ class Workspace:
         # .pyc 를 남기지 않는다. 수정 단계가 같은 크기의 파일을 1초 안에 다시 쓰면
         # 파이썬이 파일 시각(초 단위)과 크기만 보고 옛 .pyc 를 재사용해서, 고친 코드 대신
         # 이전 코드로 테스트가 돈다.
-        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
         try:
             proc = subprocess.run(argv, cwd=self.root, capture_output=True,
-                                  text=True, timeout=timeout, env=env)
+                                  text=True, encoding="utf-8", errors="replace",  # 깨진 바이트가 나와도 멈추지 않게
+                                  timeout=timeout, env=env)
         except subprocess.TimeoutExpired:
             return TestRun(False, -1, f"timeout after {timeout}s")
         except FileNotFoundError as e:

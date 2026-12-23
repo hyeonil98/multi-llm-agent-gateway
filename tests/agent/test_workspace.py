@@ -53,3 +53,10 @@ def test_fork_copies_files_and_keeps_diff_base(tmp_path):
     assert other.diff() == ws.diff() and "-1" in other.diff()
     other.write_files({"x.py": "3\n"})
     assert ws.read_all() == {"x.py": "2\n"}  # 원본은 그대로
+
+
+def test_run_survives_undecodable_output(tmp_path):
+    ws = Workspace(tmp_path / "ws")
+    ws.write_files({"a.py": "import sys\nsys.stdout.buffer.write(b'\\xff ok')\n"})
+    r = ws.run("python a.py")
+    assert r.ok and "ok" in r.output

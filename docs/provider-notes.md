@@ -36,6 +36,23 @@
 - 2026-12-21: claude-sonnet-5-5 는 기본값이 아닌 `temperature`·`top_p` 에 400 ("`temperature` is deprecated for this model"). Anthropic 문서 기준 최신 모델 공통. `drop_params: [temperature, top_p]`.
 - 2026-12-21 점검: `claude-sonnet-5-5`, `claude-haiku-5-5` 정상 (약 0.6~2초).
 
+## 가격
+2026-12-24 공식 가격표에서 확인했다. 1M 토큰당 USD, 표준 등급. `config/gateway.yaml` 의 `pricing` 에 넣는다.
+
+| 모델 | 입력 | 출력 | 주의 |
+|---|---|---|---|
+| [claude-sonnet-5-5](https://platform.claude.com/docs/en/about-claude/pricing) | 2.00 | 10.00 | |
+| [claude-haiku-5-5](https://platform.claude.com/docs/en/about-claude/pricing) | 0.10 | 0.50 | 프롬프트 100K 토큰 초과는 5배 |
+| [gpt-5.5](https://developers.openai.com/api/docs/pricing) | 5.00 | 30.00 | 프롬프트 272K 토큰 초과는 입력 2배, 출력 1.5배 |
+| [gemini-3.8-flash](https://ai.google.dev/gemini-api/docs/pricing) | 0.75 | 3.75 | **2027-01-01 부터 1.50 / 7.50** |
+
+게이트웨이의 비용은 추정치다. 실제 청구액과 다를 수 있는 경우:
+- 긴 프롬프트의 할증을 계산하지 않아 실제보다 적게 나온다.
+- 캐시된 입력도 일반 입력 가격으로 계산해 실제보다 많이 나온다.
+- 가격은 자동으로 갱신되지 않는다. 가격이 바뀌면 설정을 직접 고친다.
+
+확인: 2026-12-24 세 제공사를 한 번씩 호출해 `x-gateway-cost-usd` 가 토큰 수 × 가격과 일치함을 봤다.
+
 ## 관련
 - [측정 기록 2026-12-21 실제 제공사 연결 점검](measurements/2026-12-21_real-provider-smoke.md)
 - [ADR-003 에러 분류](decisions/ADR-003-error-classification.md)
