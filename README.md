@@ -1,5 +1,7 @@
 # multi-llm-agent-gateway
 
+[![CI](https://github.com/hyeonil98/multi-llm-agent-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/hyeonil98/multi-llm-agent-gateway/actions/workflows/ci.yml)
+
 Claude, GPT, Gemini, 로컬 vLLM을 OpenAI 호환 API 하나로 쓰는 게이트웨이입니다.
 한 곳이 막히면 다음 모델로 넘기고, 요청마다 지연·토큰·비용을 남깁니다.
 
@@ -175,4 +177,12 @@ uv run pytest                         # 네트워크와 API 키 없이 실행
 git config core.hooksPath .githooks   # 커밋할 때 ruff와 pytest 실행
 ```
 
-게이트웨이는 `src/gateway/`, 에이전트는 `src/coding_agent/`에 있습니다. 남은 일은 [TASKS.md](TASKS.md)에 적어 둡니다.
+게이트웨이는 `src/gateway/`, 에이전트는 `src/coding_agent/`에 있습니다. 남은 일은 [TASKS.md](TASKS.md)에 적어 둡니다. push할 때마다 GitHub Actions가 Python 3.11과 3.13에서 같은 검사를 돌립니다.
+
+### AI 도구 사용
+
+코드 구현과 문서 작성에 Claude Code를 썼습니다. 무엇을 만들지 정하고, 방향을 고르고, 결과를 검수하는 일은 직접 했습니다. AI가 쓴 코드를 그대로 믿지 않으려고 커밋마다 테스트를 돌리고, 결정한 이유와 측정 결과를 문서로 남겼습니다.
+
+## 라이선스
+
+[MIT](LICENSE)

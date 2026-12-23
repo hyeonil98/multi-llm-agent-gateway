@@ -73,6 +73,8 @@
 ## 완료
 
 ### 2026-12-24
+- [x] **GitHub Actions, 라이선스, AI 사용 표기**: push할 때마다 Python 3.11과 3.13에서 ruff와 테스트를 돌림. MIT 라이선스 추가, README에 AI 도구를 쓴 범위를 적음
+  - 관련: [ci.yml](.github/workflows/ci.yml), [LICENSE](LICENSE), [README 개발](README.md#개발)
 - [x] **문서 문체 교정**: 띄어 쓴 조사, 줄표, 명사로 끊은 문장을 정리하고 ADR과 측정 기록의 해석을 다시 씀. 숫자와 판정, 모델에 주는 프롬프트·과제는 그대로
   - 관련: [docs/decisions/](docs/decisions/), [docs/measurements/](docs/measurements/)
 - [x] **Grafana 대시보드 캡처**: Docker Compose를 처음으로 실행해 확인. 4,494건 모두 성공, 폴백 195건. 서킷 패널 축(0~100 → 0~2)과 수집 간격(5초) 수정
