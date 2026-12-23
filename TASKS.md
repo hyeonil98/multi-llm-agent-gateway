@@ -18,10 +18,12 @@
   - 관련: [보안 점검 — 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검)
 
 ### 보통
-- [ ] **검수·개발 응답 `max_tokens` 잘림 대응** — (설정 상향 완료: 개발·검수 16384. 재실행에서 잘림이 사라졌는지 확인하면 완료) 2026-12-23 평가에서 GPT-5.5 검수 9번 중 2번, Sonnet 검수 5번 중 1번, 수정 2번 중 1번이 `finish_reason: length`. 검수는 JSON 이 깨져 재시도 호출이 생김. 검수 4096 / 개발 8192 상향 검토. 평가 조건이 바뀌므로 변경 이력에 먼저 기록
-  - 관련: [평가 기록 (중단) — 해석](docs/measurements/2026-12-23_164654_agent-eval-aborted.md#해석), [config/agent.yaml](config/agent.yaml), [제공사별 주의 사항 — OpenAI](docs/provider-notes.md#openai-gpt)
-- [ ] **과제 007~012 평가 다시 실행** — 2026-12-23 실행은 4/12 에서 중단(사용자 요청). 실행 전 점검 완료(2026-12-24). 명령은 평가 절차 6절, 처음부터 다시. 1회차 통과가 3/4 로 높아 다시 천장일 수 있음
-  - 관련: [평가 기록 (중단)](docs/measurements/2026-12-23_164654_agent-eval-aborted.md), [평가 절차 — 6. 실행 절차](docs/eval-protocol.md#6-실행-절차)
+- [ ] **에이전트 출력에서 코드 블록 표시 제거** — 파일 블록 안의 ```` ```python ```` 와 남은 `===` 가 그대로 저장돼 문법 오류가 남. 2026-12-24 평가의 1회차 실패 7건이 모두 이 문제
+  - 관련: [평가 기록 — 해석](docs/measurements/2026-12-24_020047_agent-eval.md#해석), [workspace.py](src/coding_agent/workspace.py) `parse_files`
+- [ ] **평가 집계·기록 보완** — `AgentError` 를 절차대로 실패로 세기, 검수 지적 내용과 형식 오류 원문을 실행 기록에 저장
+  - 관련: [평가 절차 — 2. 지표](docs/eval-protocol.md#2-지표), [run_eval.py](eval/run_eval.py)
+- [ ] **1회차에서 실제로 실패하는 과제 찾기** — 007~012 도 형식 문제를 빼면 1회차 12/12 라 천장. 1회차만 돌려(실행당 약 $0.07) 실패하는 과제를 모은 뒤에 두 방식을 비교
+  - 관련: [평가 기록 — 다음에 바꿀 것](docs/measurements/2026-12-24_020047_agent-eval.md#다음에-바꿀-것), [과제 형식](eval/tasks/README.md)
 - [ ] **Grafana 대시보드 캡처** — README "측정 결과"에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
   - 관련: [README 측정 결과](README.md#측정-결과), [deploy/grafana/dashboards/](deploy/grafana/dashboards/README.md)
 - [ ] **Gemini 가격 바꾸기 (2027-01-01)** — 입력 0.75 → 1.50, 출력 3.75 → 7.50. `config/gateway.yaml` 과 예시 설정 둘 다
@@ -56,6 +58,10 @@
 ## 완료
 
 ### 2026-12-24
+- [x] **과제 007~012 평가 다시 실행** — 판정 "차이 없음" (roles 11/12, single 12/12), 비용 $6.09. roles 가 토큰은 0.72배, 비용은 1.34배. 1회차 실패는 모두 출력 형식 문제
+  - 기록: [docs/measurements/2026-12-24_020047_agent-eval.md](docs/measurements/2026-12-24_020047_agent-eval.md) (신규), [README 코딩 에이전트](README.md#코딩-에이전트)
+- [x] **검수·개발 응답 `max_tokens` 잘림 대응** — 16384 로 올린 뒤 85번 호출에서 잘림 0건
+  - 관련: [평가 기록 — 실행 조건](docs/measurements/2026-12-24_020047_agent-eval.md#실행-조건)
 - [x] **평가 실행 전 점검** — 결과를 망치거나 돈을 낭비할 문제 5개 수정: 평가 중 다른 모델로 폴백, 긴 검수가 180초에 끊김, 깨진 출력에 평가 전체가 죽음, 중단 시 결과 유실, 비용 상한 없음
   - 절차: [평가 절차 — 6. 실행 절차](docs/eval-protocol.md#6-실행-절차), [변경 이력](docs/eval-protocol.md#변경-이력)
   - 설정: [gateway.eval.yaml](config/gateway.eval.yaml), [agent.eval.yaml](config/agent.eval.yaml) (신규)
