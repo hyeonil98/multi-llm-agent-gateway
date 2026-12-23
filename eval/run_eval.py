@@ -131,7 +131,7 @@ def main() -> int:
         first_ok = False
         if not shared_status.startswith("infra:"):
             first_ok = score(base.fork(run_root / "first_scored" / suffix), task_dir,
-                             cfg.test_timeout_seconds)
+                             cfg.test_timeout_seconds) and shared_status == "ok"
             first["runs"] += 1
             first["passed"] += first_ok
         first["tokens"] += shared_tokens
@@ -163,8 +163,10 @@ def main() -> int:
             tokens = shared_tokens + r.tokens
             run_cost, run_unknown = shared_cost + r.cost_usd, shared_unknown + r.cost_unknown_calls
             hidden_ok = not status.startswith("infra:") and score(ws, task_dir, cfg.test_timeout_seconds)
+            # 에이전트가 중단되면 남은 코드가 숨은 테스트를 통과해도 실패로 센다 (평가 절차 2절)
+            passed = hidden_ok and status == "ok"
             trace.write("eval", task=name, mode=mode, rep=rep, status=status, first_passed=first_ok,
-                        hidden_tests_passed=hidden_ok, wall_s=round(wall, 1), tokens=tokens,
+                        hidden_tests_passed=hidden_ok, passed=passed, wall_s=round(wall, 1), tokens=tokens,
                         cost_usd=round(run_cost, 6), cost_unknown_calls=run_unknown)
 
             s.runs += 1
@@ -172,11 +174,11 @@ def main() -> int:
                 s.infra_errors += 1
             else:
                 s.agent_errors += status.startswith("agent:")
-                s.passed += hidden_ok
-                rescued[mode] += hidden_ok and not first_ok
-                broken[mode] += first_ok and not hidden_ok
+                s.passed += passed
+                rescued[mode] += passed and not first_ok
+                broken[mode] += first_ok and not passed
                 d = by_diff.setdefault((mode, diff), [0, 0])
-                d[0] += hidden_ok
+                d[0] += passed
                 d[1] += 1
             s.tokens += tokens
             cost[mode][0] += run_cost
@@ -189,7 +191,7 @@ def main() -> int:
             cats = " ".join(f"{c}:{r.issues_by_category[c]}" for c in CATEGORIES if r.issues_by_category[c])
             infra = status.startswith("infra:")
             mark = "-" if infra else ("O" if hidden_ok else "X")
-            note = "" if status == "ok" else f" ({status})"
+            note = "" if status == "ok" else f" ({status}{', 실패로 셈' if hidden_ok else ''})"
             rows.append(f"| {name} | {diff} | {mode} | {rep} | {'-' if infra else ('O' if first_ok else 'X')} | "
                         f"{mark}{note} | {'O' if r.passed else 'X'} | "
                         f"{r.rounds} | {r.issues_total} | {cats or '-'} | {r.fallbacks} | "

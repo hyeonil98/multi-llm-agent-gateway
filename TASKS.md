@@ -19,11 +19,8 @@
   - 관련: [보안 점검에서 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검)
 
 ### 보통
-- [ ] **에이전트 출력에서 코드 블록 표시 제거**
-  - 파일 블록 안의 ```` ```python ````와 남은 `===`가 그대로 저장돼 문법 오류가 난다. 2026-12-24 평가의 1회차 실패 7건이 모두 이 문제였다.
-  - 관련: [평가 기록의 해석](docs/measurements/2026-12-24_020047_agent-eval.md#해석), [workspace.py](src/coding_agent/workspace.py) `parse_files`
-- [ ] **평가 집계와 기록 보완**
-  - `AgentError`를 절차대로 실패로 센다. 검수 지적의 내용과 형식 오류가 난 원문도 실행 기록에 남긴다.
+- [ ] **평가 기록 보완**
+  - 검수 지적의 내용과 형식 오류가 난 원문을 실행 기록에 남긴다. 지금은 009에서 무엇이 잘못됐는지 되짚어 볼 수 없다.
   - 관련: [평가 절차의 지표](docs/eval-protocol.md#2-지표), [run_eval.py](eval/run_eval.py)
 - [ ] **1회차에서 실제로 실패하는 과제 찾기**
   - 007~012도 형식 문제를 빼면 1회차에 12/12로 모두 통과한다. 1회차만 돌려(실행당 약 $0.07) 실패하는 과제를 모은 뒤 두 방식을 비교한다.
@@ -73,6 +70,10 @@
 ## 완료
 
 ### 2026-12-24
+- [x] **평가에서 찾은 버그 두 개 수정**: 파일 앞뒤에 섞인 코드 블록 표시와 `===`를 지움(문서 파일은 제외). 에이전트가 중단된 실행은 절차대로 실패로 셈
+  - 코드: [workspace.py](src/coding_agent/workspace.py) `parse_files`, [run_eval.py](eval/run_eval.py)
+  - 테스트: [test_workspace.py](tests/agent/test_workspace.py), [test_run_eval.py](tests/test_run_eval.py) (172 → 183)
+  - 관련: [평가 기록의 해석](docs/measurements/2026-12-24_020047_agent-eval.md#해석), [평가 절차, 변경 이력](docs/eval-protocol.md#변경-이력)
 - [x] **GitHub Actions, 라이선스, AI 사용 표기**: push할 때마다 Python 3.11과 3.13에서 ruff와 테스트를 돌림. MIT 라이선스 추가, README에 AI 도구를 쓴 범위를 적음
   - 관련: [ci.yml](.github/workflows/ci.yml), [LICENSE](LICENSE), [README 개발](README.md#개발)
 - [x] **문서 문체 교정**: 띄어 쓴 조사, 줄표, 명사로 끊은 문장을 정리하고 ADR과 측정 기록의 해석을 다시 씀. 숫자와 판정, 모델에 주는 프롬프트·과제는 그대로

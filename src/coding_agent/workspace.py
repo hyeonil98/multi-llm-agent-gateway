@@ -25,6 +25,9 @@ from pathlib import Path
 
 _FILE_BLOCK = re.compile(r"^=== FILE: (?P<path>.+?) ===\n(?P<body>.*?)^=== END FILE ===",
                          re.S | re.M)
+_OPEN_FENCE = re.compile(r"```[\w+-]*")
+# 코드 블록이나 === 로 시작하고 끝나는 것이 정상일 수 있는 문서 파일
+_TEXT_SUFFIXES = {".md", ".markdown", ".rst", ".txt"}
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "node_modules", "_eval_tests"}
 
 
@@ -32,8 +35,27 @@ class UnsafePath(ValueError):
     pass
 
 
+def _strip_leftovers(path: str, body: str) -> str:
+    """모델이 파일 내용의 맨 앞뒤에 섞어 낸 코드 블록 표시(```)와 구분선(===)을 지운다.
+
+    그대로 저장하면 코드가 맞아도 SyntaxError 가 난다. 지울 것이 없으면 내용을 그대로 돌려준다.
+    """
+    if not body.strip() or Path(path).suffix.lower() in _TEXT_SUFFIXES:
+        return body
+    lines = body.strip().split("\n")
+    start, end = 0, len(lines)
+    if _OPEN_FENCE.fullmatch(lines[0].strip()):
+        start = 1
+    while end > start and lines[end - 1].strip() in ("```", "===", ""):
+        end -= 1
+    if (start, end) == (0, len(lines)):
+        return body
+    return "\n".join(lines[start:end]) + "\n"
+
+
 def parse_files(text: str) -> dict[str, str]:
-    return {m.group("path").strip(): m.group("body") for m in _FILE_BLOCK.finditer(text)}
+    files = ((m.group("path").strip(), m.group("body")) for m in _FILE_BLOCK.finditer(text))
+    return {path: _strip_leftovers(path, body) for path, body in files}
 
 
 @dataclass

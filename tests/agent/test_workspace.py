@@ -10,6 +10,29 @@ def test_parse_files():
     assert parse_files(text) == {"a.py": "x = 1\n", "pkg/b.py": "y = 2\n"}
 
 
+@pytest.mark.parametrize("body", [
+    "```python\nx = 1\n```\n",       # 코드 블록으로 감쌈
+    "\n```py\nx = 1\n```\n\n",       # 앞뒤에 빈 줄
+    "x = 1\n```\n",                  # 닫는 표시만 남음
+    "x = 1\n===\n",                  # 구분선을 잘못 씀
+    "```python\nx = 1\n```\n===\n",  # 둘 다
+])
+def test_parse_files_removes_format_leftovers(body):
+    # 2026-12-24 평가의 1회차 실패 7건이 모두 이런 찌꺼기 때문에 난 SyntaxError 였다
+    assert parse_files(f"=== FILE: a.py ===\n{body}=== END FILE ===\n") == {"a.py": "x = 1\n"}
+
+
+@pytest.mark.parametrize("path, body", [
+    ("README.md", "```bash\nrun\n```\n"),           # 문서는 코드 블록으로 시작하고 끝날 수 있다
+    ("docs/a.rst", "제목\n===\n"),                   # rst 의 제목 밑줄
+    ("a.py", 'DOC = """\n```\ncode\n```\n"""\n'),   # 문자열 안의 코드 블록
+    ("a.py", "\nx = 1\n\n"),                        # 지울 것이 없으면 빈 줄도 그대로
+    ("pkg/__init__.py", ""),
+])
+def test_parse_files_keeps_legitimate_content(path, body):
+    assert parse_files(f"=== FILE: {path} ===\n{body}=== END FILE ===\n") == {path: body}
+
+
 @pytest.mark.parametrize("bad", ["../evil.py", "/etc/passwd", "a/../../x"])
 def test_path_escape_blocked(tmp_path, bad):
     with pytest.raises(UnsafePath):
