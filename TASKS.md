@@ -1,6 +1,6 @@
 # TASKS
 
-게이트웨이 작업 목록. 마지막 갱신: 2026-12-21
+게이트웨이 작업 목록. 마지막 갱신: 2026-12-23
 
 **갱신 규칙**
 - 끝난 일은 날짜와 함께 "완료"로 옮기고, 새로 찾은 일은 "할 일"에 적는다.
@@ -22,10 +22,10 @@
   - 근거: [측정 기록](docs/measurements/2026-12-21_real-provider-smoke.md#gemini-38-flash-무응답-원인-확인), [제공사별 주의 사항](docs/provider-notes.md#google-gemini), [ADR-005](docs/decisions/ADR-005-per-candidate-timeout.md)
 
 ### 보통
-- [ ] **평가 과제를 더 어렵게** — 과제 6개(hard 2 포함)도 두 방식 모두 6/6 → 판정 "구분 불가". 여러 파일·기존 코드 수정·긴 명세 과제 필요
-  - 관련: [평가 기록 — 다음](docs/measurements/2026-12-21_220840_agent-eval.md#다음), [과제 형식](eval/tasks/README.md), [평가 절차 — 3. 과제 기준](docs/eval-protocol.md#3-과제-기준)
-- [ ] **1회차 개발 결과를 두 모드가 공유** — 1회차는 모드와 무관한데 무작위성(테스트 실패 2/6 vs 5/6)이 토큰·수정 횟수 차이를 만듦. 같은 1회차에서 갈라 이어가면 비교가 정확해짐. 절차 변경이므로 변경 이력에 먼저 기록
-  - 관련: [평가 기록 — 해석](docs/measurements/2026-12-21_220840_agent-eval.md#해석), [평가 절차 — 변경 이력](docs/eval-protocol.md#변경-이력)
+- [ ] **검수·개발 응답 `max_tokens` 잘림 대응** — (설정 상향 완료: 개발·검수 16384. 재실행에서 잘림이 사라졌는지 확인하면 완료) 2026-12-23 평가에서 GPT-5.5 검수 9번 중 2번, Sonnet 검수 5번 중 1번, 수정 2번 중 1번이 `finish_reason: length`. 검수는 JSON 이 깨져 재시도 호출이 생김. 검수 4096 / 개발 8192 상향 검토. 평가 조건이 바뀌므로 변경 이력에 먼저 기록
+  - 관련: [평가 기록 (중단) — 해석](docs/measurements/2026-12-23_164654_agent-eval-aborted.md#해석), [config/agent.yaml](config/agent.yaml), [제공사별 주의 사항 — OpenAI](docs/provider-notes.md#openai-gpt)
+- [ ] **과제 007~012 평가 다시 실행** — 2026-12-23 실행은 4/12 에서 중단(사용자 요청). 위 잘림 대응 뒤 `--tasks 007…012 --repeat 2 --no-docs --save` 로 처음부터. 1회차 통과가 3/4 로 높아 다시 천장일 수 있음
+  - 관련: [평가 기록 (중단)](docs/measurements/2026-12-23_164654_agent-eval-aborted.md), [평가 절차 — 6. 실행 절차](docs/eval-protocol.md#6-실행-절차)
 - [ ] **README "문제" 의 코딩 에이전트 항목을 직접 겪은 상황으로** — `<!-- TODO -->` 남아 있음 (본인 경험이라 직접 작성)
   - 관련: [README 1. 문제](README.md#1-문제)
 - [ ] **Grafana 대시보드 캡처** — README §4 에 넣을 자리(`docs/images/`)만 있음. Docker 환경 필요
@@ -60,6 +60,20 @@
   - 관련: [ADR-005 한계](docs/decisions/ADR-005-per-candidate-timeout.md#한계)
 
 ## 완료
+
+### 2026-12-23
+- [x] **평가 과제를 더 어렵게** — hard 과제 6개 추가 (007 여러 파일 버그 수정, 012 기존 코드에 기능 추가, 008~011 긴 명세). 기존 코드는 `starter/` 로 작업 폴더에 복사
+  - 과제: [과제 형식](eval/tasks/README.md), 007~012 폴더
+  - 테스트: [test_eval_tasks.py](tests/test_eval_tasks.py) — starter 는 숨은 테스트 실패, 기존 테스트는 starter·참고 구현 모두 통과하는지 확인
+  - 절차: [평가 절차 — 3. 과제 기준](docs/eval-protocol.md#3-과제-기준), [변경 이력](docs/eval-protocol.md#변경-이력)
+- [x] **1회차 개발 결과를 두 모드가 공유** — 과제×반복마다 1회차를 한 번만 하고 작업 폴더를 복사해 모드별로 검수·수정. 1회차 통과(검수 전 기준선)와 검수로 살림/망침을 함께 보고
+  - 절차: [평가 절차 — 5. 1회차 공유](docs/eval-protocol.md#5-1회차-공유-2026-12-23-부터)
+  - 코드: [orchestrator.py](src/coding_agent/orchestrator.py) `develop_first`/`refine`, [workspace.py](src/coding_agent/workspace.py) `fork`, [run_eval.py](eval/run_eval.py) (`--no-docs`)
+  - 테스트: [test_orchestrator.py](tests/agent/test_orchestrator.py), [test_workspace.py](tests/agent/test_workspace.py)
+- [x] **테스트가 옛 `.pyc` 로 도는 문제** — 수정 단계가 같은 크기 파일을 1초 안에 다시 쓰면 고치기 전 코드로 테스트됨. 작업 폴더 테스트에 `PYTHONDONTWRITEBYTECODE=1`
+  - 코드: [workspace.py](src/coding_agent/workspace.py), 테스트: [test_workspace.py](tests/agent/test_workspace.py)
+- [x] **새 과제 첫 평가 (중단)** — 4/12 에서 사용자 요청으로 중단, 판정 없음. 끝난 7건 모두 통과, 1회차 실패 1건은 두 모드 모두 살림. roles 가 같은 출발점에서 더 오래 돎
+  - 기록: [docs/measurements/2026-12-23_164654_agent-eval-aborted.md](docs/measurements/2026-12-23_164654_agent-eval-aborted.md) (신규)
 
 ### 2026-12-21
 전체 기록: [측정 기록 2026-12-21 실제 제공사 연결 점검](docs/measurements/2026-12-21_real-provider-smoke.md)

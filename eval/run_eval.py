@@ -8,7 +8,11 @@
 - roles  : 설정대로 developer=dev, reviewer=review, documenter=docs
 - single : 모든 역할을 --single-alias 하나로 (같은 모델이 쓰고 검수)
 
-과제마다 새 작업 폴더에서 에이전트를 돌린 뒤, 숨은 테스트(tasks/*/tests)를 복사해서 채점한다.
+진행 (과제 × 반복마다)
+1. 새 작업 폴더에 과제의 starter/ (기존 코드, 있으면)를 복사한다
+2. 1회차 개발을 한 번만 한다. 1회차는 두 모드 모두 developer=dev 라서 모드와 무관하다
+3. 그 결과를 모드마다 복사해 검수·수정을 이어간다 (같은 출발점에서 검수 방식만 다르다)
+4. 숨은 테스트(tasks/*/tests)로 1회차 결과와 모드별 최종 결과를 채점한다
 판정 기준: docs/eval-protocol.md, src/coding_agent/eval_criteria.py
 게이트웨이가 떠 있어야 한다.
 """
@@ -66,6 +70,7 @@ def main() -> int:
     ap.add_argument("--repeat", type=int, default=1, help="과제마다 반복 횟수")
     ap.add_argument("--out", default=str(ROOT / ".eval_runs"), help="작업 폴더들을 만들 위치")
     ap.add_argument("--save", action="store_true", help="docs/measurements/ 에 결과 저장")
+    ap.add_argument("--no-docs", action="store_true", help="문서 단계를 건너뜀 (숨은 테스트 채점에 영향 없음)")
     args = ap.parse_args()
 
     cfg, base = load_agent_config(args.config)
@@ -77,36 +82,76 @@ def main() -> int:
 
     names = args.tasks.split(",") if args.tasks else sorted(p.name for p in TASKS_DIR.iterdir() if p.is_dir())
     modes = [m.strip() for m in args.modes.split(",")]
+    mode_roles = {m: single_model(base_roles, args.single_alias) if m == "single" else base_roles for m in modes}
     rows: list[str] = []
     stats: dict[str, ModeStats] = {m: ModeStats() for m in modes}
     by_diff: dict[tuple[str, str], list[int]] = {}  # (mode, 난이도) -> [통과, 유효 실행]
-    for mode in modes:
-        roles = single_model(base_roles, args.single_alias) if mode == "single" else base_roles
-        s = stats[mode]
-        for name in names:
-            task_dir = TASKS_DIR / name
-            diff = difficulty(task_dir)
-            for rep in range(1, args.repeat + 1):
-                run_id = f"{mode}_{name}" + (f"_r{rep}" if args.repeat > 1 else "")
-                ws = Workspace(Path(args.out) / stamp / mode / f"{name}_r{rep}")
-                trace = TraceLog(trace_dir, run_id=run_id)
-                orch = Orchestrator(client, roles, ws, trace,
-                                    max_review_rounds=cfg.loop.max_review_rounds,
-                                    test_command=cfg.test_command, test_timeout=cfg.test_timeout_seconds)
+    first = {"runs": 0, "passed": 0, "tokens": 0, "wall_s": 0.0}  # 공유 1회차
+    rescued = {m: 0 for m in modes}  # 1회차 실패 → 최종 통과
+    broken = {m: 0 for m in modes}   # 1회차 통과 → 최종 실패
+    run_root = Path(args.out) / stamp
+
+    def new_orch(roles, ws, trace):
+        return Orchestrator(client, roles, ws, trace, max_review_rounds=cfg.loop.max_review_rounds,
+                            test_command=cfg.test_command, test_timeout=cfg.test_timeout_seconds,
+                            write_docs=not args.no_docs)
+
+    for name in names:
+        task_dir = TASKS_DIR / name
+        task = (task_dir / "task.md").read_text(encoding="utf-8")
+        diff = difficulty(task_dir)
+        for rep in range(1, args.repeat + 1):
+            suffix = f"{name}_r{rep}"
+            # 1. 공유 1회차
+            base = Workspace(run_root / "shared" / suffix)
+            if (task_dir / "starter").is_dir():
+                shutil.copytree(task_dir / "starter", base.root, dirs_exist_ok=True)
+            trace = TraceLog(trace_dir, run_id=f"shared_{suffix}")
+            orch0 = new_orch(base_roles, base, trace)
+            t0 = time.monotonic()
+            shared_status = "ok"
+            try:
+                orch0.develop_first(task)
+            except INFRA_ERRORS as e:
+                shared_status = f"infra:{type(e).__name__}"
+            except (AgentError, ValueError) as e:
+                shared_status = f"agent:{type(e).__name__}"
+            shared_wall = time.monotonic() - t0
+            shared_tokens = orch0._result.tokens
+            first_ok = False
+            if not shared_status.startswith("infra:"):
+                first_ok = score(base.fork(run_root / "first_scored" / suffix), task_dir,
+                                 cfg.test_timeout_seconds)
+                first["runs"] += 1
+                first["passed"] += first_ok
+            first["tokens"] += shared_tokens
+            first["wall_s"] += shared_wall
+            trace.write("eval_first", task=name, rep=rep, status=shared_status,
+                        hidden_tests_passed=first_ok, tokens=shared_tokens, wall_s=round(shared_wall, 1))
+            print(f"[{suffix}] 1회차 {shared_status} 숨은 테스트 {'O' if first_ok else 'X'} "
+                  f"({shared_tokens:,} 토큰, {shared_wall:.0f}s)", flush=True)
+
+            # 2. 모드별 이어가기
+            for mode in modes:
+                s = stats[mode]
+                ws = base.fork(run_root / mode / suffix)
+                trace = TraceLog(trace_dir, run_id=f"{mode}_{suffix}")
+                orch = new_orch(mode_roles[mode], ws, trace)
+                status = shared_status
                 t0 = time.monotonic()
-                status = "ok"
-                try:
-                    orch.run((task_dir / "task.md").read_text(encoding="utf-8"))
-                except INFRA_ERRORS as e:
-                    status = f"infra:{type(e).__name__}"
-                except (AgentError, ValueError) as e:  # 형식 오류 등 에이전트 쪽 실패 → 실패로 센다
-                    status = f"agent:{type(e).__name__}"
-                wall = time.monotonic() - t0
+                if status == "ok":
+                    try:
+                        orch.refine(task)
+                    except INFRA_ERRORS as e:
+                        status = f"infra:{type(e).__name__}"
+                    except (AgentError, ValueError) as e:  # 형식 오류 등 에이전트 쪽 실패 → 실패로 센다
+                        status = f"agent:{type(e).__name__}"
+                wall = shared_wall + time.monotonic() - t0
                 r = orch._result
-                hidden_ok = (status == "ok" or status.startswith("agent:")) and \
-                    score(ws, task_dir, cfg.test_timeout_seconds)
-                trace.write("eval", task=name, mode=mode, rep=rep, status=status,
-                            hidden_tests_passed=hidden_ok, wall_s=round(wall, 1), tokens=r.tokens)
+                tokens = shared_tokens + r.tokens
+                hidden_ok = not status.startswith("infra:") and score(ws, task_dir, cfg.test_timeout_seconds)
+                trace.write("eval", task=name, mode=mode, rep=rep, status=status, first_passed=first_ok,
+                            hidden_tests_passed=hidden_ok, wall_s=round(wall, 1), tokens=tokens)
 
                 s.runs += 1
                 if status.startswith("infra:"):
@@ -114,32 +159,37 @@ def main() -> int:
                 else:
                     s.agent_errors += status.startswith("agent:")
                     s.passed += hidden_ok
+                    rescued[mode] += hidden_ok and not first_ok
+                    broken[mode] += first_ok and not hidden_ok
                     d = by_diff.setdefault((mode, diff), [0, 0])
                     d[0] += hidden_ok
                     d[1] += 1
-                s.tokens += r.tokens
+                s.tokens += tokens
                 s.wall_s += wall
                 s.rounds += r.rounds
                 s.issues += r.issues_total
                 s.fallbacks += r.fallbacks
 
                 cats = " ".join(f"{c}:{r.issues_by_category[c]}" for c in CATEGORIES if r.issues_by_category[c])
-                mark = "-" if status.startswith("infra:") else ("O" if hidden_ok else "X")
+                infra = status.startswith("infra:")
+                mark = "-" if infra else ("O" if hidden_ok else "X")
                 note = "" if status == "ok" else f" ({status})"
-                rows.append(f"| {name} | {diff} | {mode} | {rep} | {mark}{note} | {'O' if r.passed else 'X'} | "
+                rows.append(f"| {name} | {diff} | {mode} | {rep} | {'-' if infra else ('O' if first_ok else 'X')} | "
+                            f"{mark}{note} | {'O' if r.passed else 'X'} | "
                             f"{r.rounds} | {r.issues_total} | {cats or '-'} | {r.fallbacks} | "
-                            f"{r.tokens:,} | {wall:.0f} |")
+                            f"{tokens:,} | {wall:.0f} |")
                 print(rows[-1], flush=True)
 
-    header = ("| 과제 | 난이도 | 모드 | 반복 | 숨은 테스트 | 검수 통과 | 검수 횟수 | 지적 수 | 지적 분류 | 폴백 | "
-              "토큰 | 시간 s |\n|---|---|---|---|---|---|---|---|---|---|---|---|")
+    header = ("| 과제 | 난이도 | 모드 | 반복 | 1회차 숨은 테스트 | 최종 숨은 테스트 | 검수 통과 | "
+              "검수 횟수 | 지적 수 | 지적 분류 | 폴백 | 토큰 | 시간 s |\n" + "|---" * 13 + "|")
     summary = ["| 모드 | 통과율 | 인프라 중단 | 에이전트 중단 | 실행당 토큰 | 실행당 시간 s | 평균 검수 횟수 | "
-               "실행당 지적 | 폴백 합계 |", "|---|---|---|---|---|---|---|---|---|"]
+               "실행당 지적 | 폴백 합계 | 검수로 살림 | 검수로 망침 |",
+               "|---|---|---|---|---|---|---|---|---|---|---|"]
     for mode, s in stats.items():
         n = max(s.runs, 1)
         summary.append(f"| {mode} | {s.pass_rate * 100:.0f}% ({s.passed}/{s.valid_runs}) | {s.infra_errors} | "
                        f"{s.agent_errors} | {s.tokens // n:,} | {s.wall_s / n:.0f} | {s.rounds / n:.1f} | "
-                       f"{s.issues / n:.1f} | {s.fallbacks} |")
+                       f"{s.issues / n:.1f} | {s.fallbacks} | {rescued[mode]} | {broken[mode]} |")
     diffs = [d for d in ("easy", "medium", "hard", "?") if any(k[1] == d for k in by_diff)]
     diff_table = ["| 난이도 | " + " | ".join(modes) + " |", "|---|" + "---|" * len(modes)]
     for d in diffs:
@@ -159,7 +209,13 @@ def main() -> int:
                       f"과제 {c.min_tasks}개 이상, 우세는 통과 수 {c.min_pass_diff} 이상 "
                       f"그리고 통과율 {c.min_rate_diff * 100:.0f}%p 이상 차이\n")
 
-    text = (verdict_md + "\n## 모드별\n\n" + "\n".join(summary) + "\n\n## 난이도별 통과\n\n" +
+    fr = first["runs"] or 1
+    first_md = (f"\n## 공유 1회차 (검수 전)\n\n- 숨은 테스트 통과 {first['passed']}/{first['runs']} "
+                f"({first['passed'] / fr * 100:.0f}%) — 검수 없이 1회차 결과만 냈을 때의 기준선\n"
+                f"- 실행당 토큰 {first['tokens'] // fr:,}, 실행당 시간 {first['wall_s'] / fr:.0f}s "
+                "(모드별 토큰·시간에 포함됨)\n"
+                "- 검수로 살림: 1회차 실패 → 최종 통과. 검수로 망침: 1회차 통과 → 최종 실패\n")
+    text = (verdict_md + first_md + "\n## 모드별\n\n" + "\n".join(summary) + "\n\n## 난이도별 통과\n\n" +
             "\n".join(diff_table) + "\n\n## 실행별\n\n" + header + "\n" + "\n".join(rows) + "\n")
     print("\n" + text)
     print(f"실행 기록: {trace_dir}")
@@ -169,7 +225,9 @@ def main() -> int:
         aliases = {k: v.alias for k, v in base_roles.items()}
         path.write_text(f"# 에이전트 평가 {stamp}\n\n- 모드: {args.modes} (single 별칭: {args.single_alias})\n"
                         f"- roles 별칭: {aliases}\n- 과제 {len(names)}개 × 반복 {args.repeat}회, "
-                        f"최대 검수 횟수 {cfg.loop.max_review_rounds}\n"
+                        f"최대 검수 횟수 {cfg.loop.max_review_rounds}, 문서 단계 {'끔' if args.no_docs else '켬'}\n"
+                        "- 1회차 개발은 한 번만 하고 두 모드가 같은 결과에서 이어감 "
+                        "([평가 절차 5절](../eval-protocol.md#5-1회차-공유-2026-12-23-부터))\n"
                         f"- 숨은 테스트 '-': 인프라 중단이라 채점하지 않음 (통과율 분모에서 제외)\n\n{text}\n"
                         f"## 해석\n\n(사람이 적는다: 판정의 원인, 과제별로 갈린 곳, 다음에 바꿀 것)\n",
                         encoding="utf-8")

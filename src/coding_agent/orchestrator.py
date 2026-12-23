@@ -102,14 +102,21 @@ class Orchestrator:
     # ------------------------------------------------------------------ 실행
 
     def run(self, task: str) -> RunResult:
-        r = self._result
+        self.develop_first(task)
+        return self.refine(task)
+
+    def develop_first(self, task: str) -> list[str]:
+        """1회차 개발만 한다. 평가에서는 이 결과를 복사해 두 모드가 공유한다 (refine 을 따로 부름)."""
         self.trace.write("start", task_chars=len(task), max_rounds=self.max_rounds,
                          aliases={k: v.alias for k, v in self.roles.items()})
-
         files = self._develop(
             f"## 작업\n{task}\n\n## 현재 작업 폴더\n{self.ws.render()}", "develop", 0)
         self.trace.write("files_written", round=0, files=files)
+        return files
 
+    def refine(self, task: str) -> RunResult:
+        """작업 폴더의 현재 코드를 테스트·검수·수정하고 문서를 쓴다."""
+        r = self._result
         review: ReviewResult | None = None
         for round_ in range(1, self.max_rounds + 1):
             tests = self.ws.run(self.test_command, self.test_timeout) if self.test_command else None

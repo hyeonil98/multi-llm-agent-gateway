@@ -6,8 +6,8 @@ gateway:
 
 # 역할 → 게이트웨이 별칭. 실제 모델과 폴백 순서는 config/gateway.yaml 의 models 에서 정한다.
 roles:
-  developer:  { alias: dev,    prompt: prompts/developer.md,  temperature: 0.2, max_tokens: 8192 }
-  reviewer:   { alias: review, prompt: prompts/reviewer.md,   temperature: 0.0, max_tokens: 4096 }
+  developer:  { alias: dev,    prompt: prompts/developer.md,  temperature: 0.2, max_tokens: 16384 }  # 2026-12-23 8192 에서 상향 (잘림)
+  reviewer:   { alias: review, prompt: prompts/reviewer.md,   temperature: 0.0, max_tokens: 16384 }  # 2026-12-23 4096 에서 상향 (GPT 추론 토큰 포함)
   documenter: { alias: docs,   prompt: prompts/documenter.md, temperature: 0.3, max_tokens: 4096 }
 
 loop:

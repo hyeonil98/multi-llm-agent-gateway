@@ -85,3 +85,16 @@ def test_review_format_retry(tmp_path):
     r = orch.run("task")
     assert r.passed
     assert sum(1 for a, _ in client.calls if a == "review") == 2
+
+
+def test_develop_first_then_refine_on_fork(tmp_path):
+    # 평가 방식: 1회차 개발 하나를 복사해 서로 다른 검수 설정으로 이어간다
+    orch, _, ws, trace = make(tmp_path, {"dev": [CODE_V1], "review": [], "docs": []})
+    orch.develop_first("task")
+    fork = ws.fork(tmp_path / "fork")
+    orch2 = Orchestrator(Scripted({"dev": [CODE_V2], "review": [FIX, PASS], "docs": []}),
+                         ROLES, fork, trace, write_docs=False)
+    r = orch2.refine("task")
+    assert r.passed and r.rounds == 2 and r.calls == 3  # 검수 2 + 수정 1, 1회차 개발은 세지 않음
+    assert "return a - b" in ws.read_all()["add.py"]
+    assert "return a + b" in fork.read_all()["add.py"]

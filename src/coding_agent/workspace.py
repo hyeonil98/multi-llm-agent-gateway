@@ -14,8 +14,10 @@
 from __future__ import annotations
 
 import difflib
+import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -62,6 +64,19 @@ class Workspace:
             p.write_text(content, encoding="utf-8")
         return sorted(files)
 
+    def fork(self, dest: str | Path) -> "Workspace":
+        """지금 파일들을 dest 로 복사한 새 작업 폴더. 다음 diff 가 같은 기준으로 나오도록 직전 상태도 넘긴다.
+
+        평가에서 1회차 개발 결과 하나를 두 모드가 나눠 쓰는 데 쓴다.
+        """
+        dest = Path(dest).resolve()
+        if dest.exists():
+            raise FileExistsError(dest)
+        shutil.copytree(self.root, dest, ignore=shutil.ignore_patterns(*SKIP_DIRS))
+        ws = Workspace(dest)
+        ws._previous = dict(self._previous)
+        return ws
+
     def read_all(self, max_bytes: int = 200_000) -> dict[str, str]:
         out: dict[str, str] = {}
         total = 0
@@ -99,9 +114,13 @@ class Workspace:
         argv = shlex.split(command)
         if argv and argv[0] in ("python", "python3"):
             argv[0] = sys.executable  # 지금 가상환경의 파이썬으로 (Windows 에서 python3 가 없을 때도)
+        # .pyc 를 남기지 않는다. 수정 단계가 같은 크기의 파일을 1초 안에 다시 쓰면
+        # 파이썬이 파일 시각(초 단위)과 크기만 보고 옛 .pyc 를 재사용해서, 고친 코드 대신
+        # 이전 코드로 테스트가 돈다.
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         try:
             proc = subprocess.run(argv, cwd=self.root, capture_output=True,
-                                  text=True, timeout=timeout)
+                                  text=True, timeout=timeout, env=env)
         except subprocess.TimeoutExpired:
             return TestRun(False, -1, f"timeout after {timeout}s")
         except FileNotFoundError as e:
