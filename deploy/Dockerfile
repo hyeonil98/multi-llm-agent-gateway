@@ -1,5 +1,5 @@
 # 게이트웨이 이미지. 빌드 컨텍스트는 저장소 루트 (docker compose 가 ..  로 지정)
-FROM python:3.12-slim
+FROM python:3.12.16-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
