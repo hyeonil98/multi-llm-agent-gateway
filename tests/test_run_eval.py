@@ -109,6 +109,21 @@ def test_cost_limit_stops_early(run):
     assert "비용 상한 $2 도달 (1/3" in text
 
 
+def test_first_only_skips_review(run):
+    code, text = run("--first-only", "--repeat", "2", fail_alias="eval-review")
+    assert code == 0  # 검수 별칭을 부르면 인프라 중단이 난다
+    assert "1회차만 실행" in text and "## 모드별" not in text
+    assert f"| {TASK} | 0 | 2 | 0 | 0 |" in text  # 통과 0, 테스트 실패 2
+    assert "전체 실제 비용: $1.00" in text
+
+
+def test_first_only_stops_on_infra_failure(run):
+    code, text = run("--first-only", "--repeat", "5", fail_alias="eval-dev")
+    assert code == 1
+    assert "인프라 중단이 허용치 초과 (1/5" in text
+    assert f"| {TASK} | 0 | 0 | 0 | 1 |" in text
+
+
 def test_unexpected_error_still_saves_report(run):
     code, text = run(crash=True)
     assert code == 1

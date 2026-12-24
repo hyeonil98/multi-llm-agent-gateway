@@ -3,6 +3,7 @@
     python eval/run_eval.py                          # 모든 과제 × 두 모드
     python eval/run_eval.py --tasks 001-lru-cache --modes roles
     python eval/run_eval.py --repeat 2 --save
+    python eval/run_eval.py --first-only --repeat 3  # 1회차 개발만 (과제 고르기용, 검수 없음)
 
 모드
 - roles  : 설정대로 developer=dev, reviewer=review, documenter=docs
@@ -78,6 +79,8 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / ".eval_runs"), help="작업 폴더들을 만들 위치")
     ap.add_argument("--save", action="store_true", help="docs/measurements/ 에 결과 저장")
     ap.add_argument("--no-docs", action="store_true", help="문서 단계를 건너뜀 (숨은 테스트 채점에 영향 없음)")
+    ap.add_argument("--first-only", action="store_true",
+                    help="1회차 개발만 하고 채점. 검수·수정과 판정은 하지 않음 (실패하는 과제 고르기용)")
     args = ap.parse_args()
 
     cfg, base = load_agent_config(args.config)
@@ -88,12 +91,15 @@ def main() -> int:
     trace_dir = ROOT / cfg.trace_dir / f"eval_{stamp}"
 
     names = args.tasks.split(",") if args.tasks else sorted(p.name for p in TASKS_DIR.iterdir() if p.is_dir())
-    modes = [m.strip() for m in args.modes.split(",")]
+    modes = [] if args.first_only else [m.strip() for m in args.modes.split(",")]
     mode_roles = {m: single_model(base_roles, args.single_alias) if m == "single" else base_roles for m in modes}
     rows: list[str] = []
     stats: dict[str, ModeStats] = {m: ModeStats() for m in modes}
     by_diff: dict[tuple[str, str], list[int]] = {}  # (mode, 난이도) -> [통과, 유효 실행]
-    first = {"runs": 0, "passed": 0, "tokens": 0, "wall_s": 0.0}  # 공유 1회차
+    first = {"runs": 0, "passed": 0, "tokens": 0, "wall_s": 0.0, "infra": 0}  # 공유 1회차
+    first_rows: list[str] = []
+    # 과제 -> [통과, 테스트 실패, 에이전트 중단, 인프라 중단]
+    first_by_task: dict[str, list[int]] = {n: [0, 0, 0, 0] for n in names}
     rescued = {m: 0 for m in modes}  # 1회차 실패 → 최종 통과
     broken = {m: 0 for m in modes}   # 1회차 통과 → 최종 실패
     cost = {m: [0.0, 0] for m in modes}  # [USD, 가격을 모르는 호출 수]. 토큰처럼 공유 1회차 몫을 포함
@@ -134,6 +140,13 @@ def main() -> int:
                              cfg.test_timeout_seconds) and shared_status == "ok"
             first["runs"] += 1
             first["passed"] += first_ok
+        else:
+            first["infra"] += 1
+        kind = (3 if shared_status.startswith("infra:") else 2 if shared_status != "ok" else 0 if first_ok else 1)
+        first_by_task[name][kind] += 1
+        first_mark = ("O", "X", f"X ({shared_status})", f"- ({shared_status})")[kind]
+        first_rows.append(f"| {name} | {diff} | {rep} | {first_mark} | {shared_tokens:,} | "
+                          f"{cost_text(shared_cost, shared_unknown)} | {shared_wall:.0f} |")
         first["tokens"] += shared_tokens
         first["wall_s"] += shared_wall
         trace.write("eval_first", task=name, rep=rep, status=shared_status, error=shared_error,
@@ -213,7 +226,7 @@ def main() -> int:
         if not stopped and done < len(units):
             # 인프라 중단이 허용치를 넘으면 끝까지 돌려도 무효이므로 더 쓰지 않는다
             limit = Criteria().max_infra_error_rate * len(units)
-            if any(s.infra_errors > limit for s in stats.values()):
+            if first["infra"] > limit or any(s.infra_errors > limit for s in stats.values()):
                 stopped = f"인프라 중단이 허용치 초과 ({done}/{len(units)} 실행 뒤)"
             elif args.max_cost_usd is not None and spent[0] >= args.max_cost_usd:
                 stopped = f"비용 상한 ${args.max_cost_usd:g} 도달 ({done}/{len(units)} 실행 뒤)"
@@ -240,6 +253,8 @@ def main() -> int:
     verdict_md = ""
     if stopped:
         verdict_md = f"## 판정: 없음 (중단)\n\n- {stopped}. 끝까지 돌지 않아 결론을 내지 않는다\n"
+    elif args.first_only:
+        verdict_md = "## 판정: 없음 (1회차만 실행)\n\n- 과제를 고르기 위한 실행이라 두 방식을 비교하지 않는다\n"
     elif "roles" in stats and "single" in stats:
         c = Criteria()
         v = judge(stats["roles"], stats["single"], len(names), c)
@@ -261,17 +276,27 @@ def main() -> int:
                 f"({first['passed'] / fr * 100:.0f}%) — 검수 없이 1회차 결과만 냈을 때의 기준선\n"
                 f"- 실행당 토큰 {first['tokens'] // fr:,}, 실행당 시간 {first['wall_s'] / fr:.0f}s "
                 "(모드별 토큰·시간에 포함됨)\n"
-                "- 검수로 살림: 1회차 실패 → 최종 통과. 검수로 망침: 1회차 통과 → 최종 실패\n")
+                + ("" if args.first_only else
+                   "- 검수로 살림: 1회차 실패 → 최종 통과. 검수로 망침: 1회차 통과 → 최종 실패\n"))
     spent_md = f"\n- 전체 실제 비용: ${spent[0]:.2f} (공유 1회차는 한 번만 셈)\n"
-    text = (verdict_md + spent_md + first_md + "\n## 모드별\n\n" + "\n".join(summary) + "\n\n## 난이도별 통과\n\n" +
-            "\n".join(diff_table) + "\n\n## 실행별\n\n" + header + "\n" + "\n".join(rows) + "\n")
+    first_tables = ("\n## 과제별 1회차\n\n| 과제 | 통과 | 테스트 실패 | 에이전트 중단 | 인프라 중단 |\n" +
+                    "|---" * 5 + "|\n" +
+                    "".join(f"| {n} | " + " | ".join(map(str, v)) + " |\n" for n, v in first_by_task.items()) +
+                    "\n## 1회차 실행별\n\n| 과제 | 난이도 | 반복 | 숨은 테스트 | 토큰 | 비용 | 시간 s |\n" +
+                    "|---" * 7 + "|\n" + "\n".join(first_rows) + "\n")
+    if args.first_only:
+        text = verdict_md + spent_md + first_md + first_tables
+    else:
+        text = (verdict_md + spent_md + first_md + "\n## 모드별\n\n" + "\n".join(summary) + "\n\n## 난이도별 통과\n\n" +
+                "\n".join(diff_table) + "\n\n## 실행별\n\n" + header + "\n" + "\n".join(rows) + "\n")
     print("\n" + text)
     print(f"실행 기록: {trace_dir}")
     if args.save:
         path = ROOT / "docs" / "measurements" / f"{stamp}_agent-eval.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         aliases = {k: v.alias for k, v in base_roles.items()}
-        path.write_text(f"# 에이전트 평가 {stamp}\n\n- 모드: {args.modes} (single 별칭: {args.single_alias})\n"
+        mode_text = "1회차만" if args.first_only else f"{args.modes} (single 별칭: {args.single_alias})"
+        path.write_text(f"# 에이전트 평가 {stamp}\n\n- 모드: {mode_text}\n"
                         f"- roles 별칭: {aliases}\n- 과제 {len(names)}개 × 반복 {args.repeat}회, "
                         f"최대 검수 횟수 {cfg.loop.max_review_rounds}, 문서 단계 {'끔' if args.no_docs else '켬'}\n"
                         "- 1회차 개발은 한 번만 하고 두 모드가 같은 결과에서 이어감 "
