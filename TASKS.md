@@ -19,10 +19,10 @@
   - 관련: [보안 점검에서 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검)
 
 ### 보통
-- [ ] **1회차에서 실제로 실패하는 과제 찾기**
-  - 007~012도 형식 문제를 빼면 1회차에 12/12로 모두 통과한다. 더 어려운 013~018을 만들어 두었다.
-  - 남은 일: `run_eval.py --first-only`로 013~018을 돌려(유료) 실패하는 과제를 고른 뒤 두 방식을 비교한다. 고르기 규칙은 [평가 절차, 변경 이력](docs/eval-protocol.md#변경-이력)에 실행 전에 적어 두었다.
-  - 관련: [평가 기록, 다음에 바꿀 것](docs/measurements/2026-12-24_020047_agent-eval.md#다음에-바꿀-것), [과제 형식](eval/tasks/README.md)
+- [ ] **검수 비교의 지표 다시 정하기**
+  - 013~019도 1회차에 21번 모두 통과해 숨은 테스트 통과율로는 차이를 볼 수 없다. 모델이 직접 쓴 테스트는 21건 중 12건에서 실패했다.
+  - 남은 일: 검수 뒤에 이 테스트가 맞게 고쳐지는지, 맞던 코드를 망치는지를 재는 방법과 판정 기준을 평가 절차에 먼저 적고 비교한다(유료).
+  - 관련: [019 기록의 해석](docs/measurements/2026-12-24_145810_agent-eval.md#해석), [평가 절차](docs/eval-protocol.md)
 - [ ] **Gemini 가격 바꾸기 (2027-01-01)**
   - 입력 0.75 → 1.50, 출력 3.75 → 7.50. `config/gateway.yaml`과 예시 설정을 둘 다 고친다.
   - 관련: [제공사별 가격](docs/provider-notes.md#가격), [config/gateway.example.yaml](config/gateway.example.yaml)
@@ -37,9 +37,6 @@
 - [ ] **스트리밍에서 `x-gateway-attempts` 헤더가 비는 것**
   - 첫 후보가 바로 성공하면 빈 값이 온다. 의도한 동작인지 확인하고, 고치거나 문서에 적는다.
   - 관련: [재점검 기록의 발견](docs/measurements/2026-12-24_gemini-recheck.md#발견), [chat.py](src/gateway/api/chat.py)
-- [ ] **실제 제공사로 소량 부하 테스트**
-  - 스크립트 [live_load.py](scripts/live_load.py)를 만들어 가짜 제공사로만 확인했다. 실제 제공사로 돌리는 일이 남았다(유료).
-  - 관련: [gateway.live.yaml](config/gateway.live.yaml), [docs/measurements/](docs/measurements/)
 - [ ] **실제 연결 점검 정기화**
   - 모델 폐기나 파라미터 변경은 가짜 제공사 테스트로 잡을 수 없다(2026-12-21에 두 건). 점검 스크립트로 만들지 생각해 본다.
   - 관련: [측정 기록의 해석](docs/measurements/2026-12-21_real-provider-smoke.md#해석)
@@ -62,6 +59,10 @@
 ## 완료
 
 ### 2026-12-24
+- [x] **실제 제공사 소량 부하 테스트**: 동시 1·4·8, 144건 모두 성공, $0.34. 429가 없어 한도 감소와 폴백은 확인되지 않음
+  - 측정: [2026-12-24 부하 테스트](docs/measurements/2026-12-24_151053_live-load.md), 코드: [live_load.py](scripts/live_load.py), [gateway.live.yaml](config/gateway.live.yaml)
+- [x] **과제 019 추가, 013~019 1회차 실행**: 21번 모두 통과($3.80). 실패하는 과제가 없어 규칙대로 두 방식 비교는 하지 않음
+  - 기록: [013~018](docs/measurements/2026-12-24_142429_agent-eval.md), [019](docs/measurements/2026-12-24_145810_agent-eval.md), 과제: [019](eval/tasks/019-multi-currency/task.md)
 - [x] **외부에 열 때 필요한 제한**: 인증을 켜면 `/metrics`와 `/readyz`도 잠김. 본문 20MB 상한(413), 출력 토큰 상한 설정(400)
   - 결정: [ADR-008](docs/decisions/ADR-008-request-limits.md), 문서: [API](docs/api.md), [보안](docs/security.md)
   - 코드: [limits.py](src/gateway/limits.py), [main.py](src/gateway/main.py), [chat.py](src/gateway/api/chat.py)
