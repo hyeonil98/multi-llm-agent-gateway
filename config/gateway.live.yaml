@@ -1,0 +1,38 @@
+# 실제 제공사 소량 부하 테스트 전용 설정 (scripts/live_load.py). 키는 .env 에서 읽는다.
+#   GATEWAY_CONFIG=config/gateway.live.yaml uv run uvicorn gateway.main:create_app --factory --env-file .env --port 8030
+# 제공사마다 따로 재려고 폴백을 두지 않는다. 폴백하면 느린 제공사의 지연이 가려진다.
+
+server:
+  api_keys_env: null
+  max_output_tokens: 1024          # 비용이 새지 않게
+
+providers:
+  claude:
+    type: anthropic
+    api_key_env: ANTHROPIC_API_KEY
+    drop_params: [temperature, top_p]
+  gpt:
+    type: openai
+    api_key_env: OPENAI_API_KEY
+    drop_params: [temperature, top_p]
+  gemini:
+    type: gemini
+    api_key_env: GEMINI_API_KEY
+
+models:
+  live-claude:
+    primary: { provider: claude, model: claude-sonnet-5-5 }
+  live-gpt:
+    primary: { provider: gpt, model: gpt-5.5 }
+  live-gemini:
+    primary: { provider: gemini, model: gemini-3.8-flash }
+
+# 출처와 한계: docs/provider-notes.md 의 "가격"
+pricing:
+  claude/claude-sonnet-5-5: { input: 2.00, output: 10.00 }
+  gpt/gpt-5.5: { input: 5.00, output: 30.00 }
+  gemini/gemini-3.8-flash: { input: 0.75, output: 3.75 }     # 2027-01-01 부터 1.50 / 7.50
+
+resilience:
+  aimd: { initial_limit: 4, min_limit: 1, max_limit: 16, acquire_timeout_seconds: 30 }
+  timeout_seconds: 60
