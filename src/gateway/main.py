@@ -19,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from gateway.config import GatewayConfig, load_config, provider_options
+from gateway.limits import BodyLimitMiddleware
 from gateway.observability.cost import CostCalculator
 from gateway.observability.logging import setup_logging
 from gateway.observability.metrics import GatewayMetrics
@@ -139,10 +140,15 @@ def create_app(config: GatewayConfig | None = None, env: Mapping[str, str] | Non
         return error_json(400, f"{loc}: {first.get('msg', 'invalid request')}",
                           "invalid_request_error")
 
+    # 나중에 더한 미들웨어가 바깥이다. 인증을 바깥에 둬서 키 없는 요청은 본문을 읽지 않고 거절한다
+    app.add_middleware(BodyLimitMiddleware, max_bytes=config.server.max_body_bytes)
+    ops_paths = {"/metrics", "/readyz"} if config.server.protect_ops else set()
+
     @app.middleware("http")
     async def _auth(request: Request, call_next):
-        # GATEWAY_API_KEYS 가 설정돼 있을 때만 /v1/* 에 Bearer 키를 요구한다
-        if gateway.api_keys and request.url.path.startswith("/v1/"):
+        # GATEWAY_API_KEYS 가 설정돼 있을 때만 키를 요구한다. /healthz 는 생존 확인용이라 항상 연다
+        path = request.url.path
+        if gateway.api_keys and (path.startswith("/v1/") or path in ops_paths):
             auth = request.headers.get("authorization", "")
             key = auth.removeprefix("Bearer ").strip()
             if key not in gateway.api_keys:

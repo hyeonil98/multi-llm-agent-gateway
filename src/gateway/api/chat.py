@@ -92,6 +92,21 @@ def _account(gw, alias: str, c: Candidate, log_: AttemptLog, usage: Usage | None
     return cost
 
 
+def _limit_output(body: ChatRequest, cap: int | None) -> tuple[ChatRequest, str | None]:
+    """출력 상한을 적용한 요청과, 거절해야 하면 그 이유. 몰래 줄이면 답이 잘린 이유를 알 수 없어서 거절한다."""
+    if cap is None:
+        return body, None
+    # n 은 답을 여러 개 만들어 출력 비용을 n 배로 만든다. 상한을 둔 곳에서는 막는다
+    if (body.model_extra or {}).get("n") not in (None, 1):
+        return body, "n must be 1 on this gateway"
+    asked = max((v for v in (body.max_tokens, body.max_completion_tokens) if v is not None), default=None)
+    if asked is None:
+        return body.model_copy(update={"max_tokens": cap}), None
+    if asked > cap:
+        return body, f"max_tokens {asked} exceeds the gateway limit {cap}"
+    return body, None
+
+
 @router.post("/v1/chat/completions")
 async def chat_completions(body: ChatRequest, request: Request):
     gw = request.app.state.gateway
@@ -106,6 +121,12 @@ async def chat_completions(body: ChatRequest, request: Request):
             message=f"model '{alias}' does not exist. available: {gw.router.aliases}",
             type="invalid_request_error", code="model_not_found")).model_dump(exclude_none=True),
             status_code=404)
+
+    body, refused = _limit_output(body, gw.config.server.max_output_tokens)
+    if refused:
+        return JSONResponse(ErrorResponse(error=ErrorDetail(
+            message=refused, type="invalid_request_error", code="output_limit_exceeded",
+        )).model_dump(exclude_none=True), status_code=400)
 
     if not body.stream:
         try:

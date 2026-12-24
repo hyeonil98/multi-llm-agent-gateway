@@ -64,7 +64,7 @@ def test_auth_required():
     app = create_app(GatewayConfig.model_validate(CFG), env={"GW_KEYS": "k1"})
     with TestClient(app) as c:
         assert c.post("/v1/chat/completions", json={"model": "default", "messages": MSG}).status_code == 401
-        assert c.get("/healthz").status_code == 200  # /v1 밖은 인증 없음
+        assert c.get("/healthz").status_code == 200  # 생존 확인은 인증 없음
 
 
 def test_stream_sse(client):
@@ -120,3 +120,72 @@ def test_warns_when_auth_disabled(capsys):
 def test_no_auth_warning_when_keys_set(capsys):
     create_app(GatewayConfig.model_validate(CFG), env={"GW_KEYS": "k1"})
     assert "인증이 꺼져 있음" not in capsys.readouterr().out
+
+
+def _app(env=None, **server):
+    cfg = {**CFG, "server": {"api_keys_env": "GW_KEYS", **server}}
+    return create_app(GatewayConfig.model_validate(cfg), env=env or {})
+
+
+@pytest.mark.parametrize("path", ["/metrics", "/readyz"])
+def test_ops_endpoints_need_key_when_auth_enabled(path):
+    with TestClient(_app({"GW_KEYS": "k1"})) as c:
+        assert c.get(path).status_code == 401
+        assert c.get(path, headers={"Authorization": "Bearer k1"}).status_code == 200
+    with TestClient(_app({"GW_KEYS": "k1"}, protect_ops=False)) as c:
+        assert c.get(path).status_code == 200
+    with TestClient(_app()) as c:  # 인증을 끄면 전처럼 열려 있다
+        assert c.get(path).status_code == 200
+
+
+def test_body_limit():
+    with TestClient(_app(max_body_bytes=200)) as c:
+        ok = {"model": "default", "messages": MSG}
+        assert c.post("/v1/chat/completions", json=ok).status_code == 200
+        big = {"model": "default", "messages": [{"role": "user", "content": "x" * 300}]}
+        r = c.post("/v1/chat/completions", json=big)
+        assert r.status_code == 413 and r.json()["error"]["code"] == "request_too_large"
+        # Content-Length 없이 나눠 보내도 실제 받은 양으로 막는다
+        chunks = iter([b"x" * 150, b"x" * 150])
+        r = c.post("/v1/chat/completions", content=chunks, headers={"content-type": "application/json"})
+        assert "content-length" not in r.request.headers
+        assert r.status_code == 413
+
+
+def test_body_limit_checks_auth_first():
+    with TestClient(_app({"GW_KEYS": "k1"}, max_body_bytes=10)) as c:
+        assert c.post("/v1/chat/completions", json={"model": "default", "messages": MSG}).status_code == 401
+
+
+def test_body_limit_keeps_streaming():
+    with TestClient(_app(max_body_bytes=1000)) as c:
+        r = c.post("/v1/chat/completions", json={"model": "default", "messages": MSG, "stream": True})
+        assert r.status_code == 200 and r.text.rstrip().endswith("data: [DONE]")
+
+
+@pytest.mark.parametrize("extra, status", [
+    ({}, 200), ({"max_tokens": 100}, 200), ({"max_tokens": 101}, 400), ({"max_completion_tokens": 101}, 400),
+    ({"max_tokens": 101, "max_completion_tokens": 5}, 400), ({"n": 1}, 200), ({"n": 5}, 400),
+])
+def test_output_limit(extra, status):
+    with TestClient(_app(max_output_tokens=100)) as c:
+        r = c.post("/v1/chat/completions", json={"model": "default", "messages": MSG, **extra})
+        assert r.status_code == status
+        if status == 400:
+            assert r.json()["error"]["code"] == "output_limit_exceeded"
+
+
+def test_output_limit_fills_missing_value():
+    app = _app(max_output_tokens=100)
+    seen = []
+    provider = app.state.gateway.runtimes["up"].provider
+    original = provider.chat
+
+    async def spy(request, model):
+        seen.append(request.output_token_limit())
+        return await original(request, model)
+
+    provider.chat = spy
+    with TestClient(app) as c:
+        c.post("/v1/chat/completions", json={"model": "default", "messages": MSG})
+    assert seen == [100]

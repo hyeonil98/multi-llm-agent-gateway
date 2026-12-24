@@ -4,6 +4,10 @@ global:
 scrape_configs:
   - job_name: llm-gateway
     metrics_path: /metrics
+    # 게이트웨이 인증(GATEWAY_API_KEYS)을 켜면 /metrics 도 키가 필요하다. 키 하나만 담은 파일을 만들어
+    # 이 컨테이너에 마운트하고 아래 주석을 푼다. (또는 게이트웨이 설정에서 server.protect_ops: false)
+    # authorization:
+    #   credentials_file: /etc/prometheus/gateway_key
     static_configs:
       - targets: ["gateway:8000"]
   # vLLM 자체 지표(KV 캐시 사용률, 대기열 등)도 같이 볼 때 주석 해제 (--profile local)

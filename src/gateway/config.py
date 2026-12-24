@@ -102,6 +102,12 @@ class ServerConfig(_Strict):
     # 이 환경 변수에 쉼표로 구분한 키를 넣으면 게이트웨이 앞단 인증을 켠다. 비어 있으면 인증 없음
     api_keys_env: str | None = "GATEWAY_API_KEYS"
     log_level: str = "INFO"
+    # 인증을 켰을 때 /metrics, /readyz 에도 키를 요구할지. 제공사·모델 이름과 비용이 보여서 기본은 요구한다
+    protect_ops: bool = True
+    # 요청 본문 상한. 이미지를 base64 로 넣는 요청을 생각해 넉넉하게 둔다
+    max_body_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+    # 요청 하나의 출력 토큰 상한. 넘으면 400, 요청에 값이 없으면 이 값을 넣는다. None 이면 제한 없음
+    max_output_tokens: int | None = Field(default=None, gt=0)
 
 
 class GatewayConfig(_Strict):
