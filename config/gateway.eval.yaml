@@ -34,5 +34,5 @@ pricing:
   gpt/gpt-5.5: { input: 5.00, output: 30.00 }
 
 resilience:
-  # GPT-5.5 는 지난 실행에서 초당 61~84 토큰. 16384 토큰을 다 쓰면 최대 270초쯤 걸린다
-  timeout_seconds: 330
+  # GPT-5.5 는 지난 실행에서 초당 61~84 토큰. 32768 토큰을 다 쓰면 최대 540초쯤 걸린다
+  timeout_seconds: 600

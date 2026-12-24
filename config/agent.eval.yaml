@@ -2,11 +2,11 @@
 gateway:
   base_url: http://localhost:8020/v1
   api_key_env: null
-  timeout_seconds: 700            # 게이트웨이의 두 번 시도(330초 × 2)보다 길게
+  timeout_seconds: 1300           # 게이트웨이의 두 번 시도(600초 × 2)보다 길게
 
 roles:
-  developer:  { alias: eval-dev,    prompt: prompts/developer.md,  temperature: 0.2, max_tokens: 16384 }
-  reviewer:   { alias: eval-review, prompt: prompts/reviewer.md,   temperature: 0.0, max_tokens: 16384 }
+  developer:  { alias: eval-dev,    prompt: prompts/developer.md,  temperature: 0.2, max_tokens: 32768 }
+  reviewer:   { alias: eval-review, prompt: prompts/reviewer.md,   temperature: 0.0, max_tokens: 32768 }
   documenter: { alias: eval-dev,    prompt: prompts/documenter.md, temperature: 0.3, max_tokens: 4096 }  # --no-docs 라 쓰지 않음
 
 loop:
