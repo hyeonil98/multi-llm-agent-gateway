@@ -7,7 +7,7 @@
   - `uvicorn`으로 직접 띄우면 기본 주소가 `127.0.0.1`이라 이 컴퓨터에서만 접속된다. `--host 0.0.0.0`은 인증을 켠 뒤에만 쓴다.
   - Docker로 띄울 때도 `deploy/docker-compose.yml`이 모든 포트를 `127.0.0.1`에만 연다.
   - 인증이 꺼진 채 시작하면 경고 로그가 남는다(`src/gateway/main.py`).
-- 인증을 켜면 `/metrics`와 `/readyz`도 키를 요구한다(`server.protect_ops`). 제공사와 모델 이름, 사용량, 비용이 보이기 때문이다. 인증을 끄면 이 경로도 열리므로 외부에 노출하지 않는다. `/healthz`는 항상 열린다.
+- 인증을 켜면 `/healthz`를 뺀 모든 경로가 키를 요구한다(`server.protect_ops`). `/metrics`와 `/readyz`에는 제공사와 모델 이름, 사용량, 비용이 보인다. 인증을 끄면 이 경로도 열리므로 외부에 노출하지 않는다.
 - 외부에 열 때는 `server.max_output_tokens`를 꼭 설정한다. 기본값은 제한 없음이다. ([ADR-008](decisions/ADR-008-request-limits.md))
 - 제공사 키는 URL이 아니라 HTTP 헤더로만 보낸다. 그래야 httpx 요청 로그에 키가 남지 않는다.
 - 요청 로그에는 토큰 수, 지연, 비용, 시도 기록만 남긴다. 프롬프트와 응답 본문은 남기지 않는다.

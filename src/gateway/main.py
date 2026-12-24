@@ -142,13 +142,14 @@ def create_app(config: GatewayConfig | None = None, env: Mapping[str, str] | Non
 
     # 나중에 더한 미들웨어가 바깥이다. 인증을 바깥에 둬서 키 없는 요청은 본문을 읽지 않고 거절한다
     app.add_middleware(BodyLimitMiddleware, max_bytes=config.server.max_body_bytes)
-    ops_paths = {"/metrics", "/readyz"} if config.server.protect_ops else set()
 
     @app.middleware("http")
     async def _auth(request: Request, call_next):
-        # GATEWAY_API_KEYS 가 설정돼 있을 때만 키를 요구한다. /healthz 는 생존 확인용이라 항상 연다
+        # GATEWAY_API_KEYS 가 설정돼 있을 때만 키를 요구한다. /healthz 는 생존 확인용이라 항상 연다.
+        # 잠글 경로를 나열하면 새 경로(/docs 등)를 빠뜨리기 쉬워서, 열어 둘 경로만 정한다
         path = request.url.path
-        if gateway.api_keys and (path.startswith("/v1/") or path in ops_paths):
+        locked = path != "/healthz" if config.server.protect_ops else path.startswith("/v1/")
+        if gateway.api_keys and locked:
             auth = request.headers.get("authorization", "")
             key = auth.removeprefix("Bearer ").strip()
             if key not in gateway.api_keys:

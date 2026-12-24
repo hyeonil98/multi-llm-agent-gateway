@@ -28,10 +28,12 @@ class BodyLimitMiddleware:
             return
 
         body = bytearray()
+        disconnect: Message | None = None
         while True:
             message = await receive()
-            if message["type"] != "http.request":  # 본문을 다 보내기 전에 클라이언트가 끊음
-                return
+            if message["type"] != "http.request":
+                disconnect = message  # 본문을 다 보내기 전에 끊김. 앱이 평소대로 처리하게 그대로 넘긴다
+                break
             body += message.get("body", b"")
             if len(body) > self.max_bytes:
                 await self._reject(scope, receive, send)
@@ -45,7 +47,9 @@ class BodyLimitMiddleware:
             nonlocal replayed
             if not replayed:
                 replayed = True
-                return {"type": "http.request", "body": bytes(body), "more_body": False}
+                return {"type": "http.request", "body": bytes(body), "more_body": disconnect is not None}
+            if disconnect is not None:
+                return disconnect
             return await receive()  # 이후에는 연결 끊김 알림이 온다
 
         await self.app(scope, replay, send)

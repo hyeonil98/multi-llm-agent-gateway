@@ -1,5 +1,6 @@
 """API 통합 테스트: 가짜 제공사로 앱 전체를 띄워 OpenAI 호환 동작을 확인한다."""
 
+import asyncio
 import json
 
 import pytest
@@ -127,7 +128,7 @@ def _app(env=None, **server):
     return create_app(GatewayConfig.model_validate(cfg), env=env or {})
 
 
-@pytest.mark.parametrize("path", ["/metrics", "/readyz"])
+@pytest.mark.parametrize("path", ["/metrics", "/readyz", "/docs", "/openapi.json"])
 def test_ops_endpoints_need_key_when_auth_enabled(path):
     with TestClient(_app({"GW_KEYS": "k1"})) as c:
         assert c.get(path).status_code == 401
@@ -189,3 +190,22 @@ def test_output_limit_fills_missing_value():
     with TestClient(app) as c:
         c.post("/v1/chat/completions", json={"model": "default", "messages": MSG})
     assert seen == [100]
+
+
+def test_disconnect_while_sending_body():
+    # 본문을 보내다 끊어도 처리되지 않은 예외가 나지 않아야 한다
+    incoming = [{"type": "http.request", "body": b"{", "more_body": True}]
+    sent = []
+
+    async def receive():
+        return incoming.pop(0) if incoming else {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+             "path": "/v1/chat/completions", "raw_path": b"/v1/chat/completions", "query_string": b"",
+             "root_path": "", "scheme": "http", "headers": [(b"content-type", b"application/json")],
+             "client": ("test", 1), "server": ("test", 80)}
+    asyncio.run(_app()(scope, receive, send))
+    assert sent[0]["status"] == 400

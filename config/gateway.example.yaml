@@ -4,7 +4,7 @@
 server:
   api_keys_env: GATEWAY_API_KEYS   # 이 환경 변수가 비어 있으면 게이트웨이 인증 없음
   log_level: INFO
-  protect_ops: true                # 인증을 켜면 /metrics, /readyz 에도 키를 요구. 내부망에서만 수집하면 false
+  protect_ops: true                # 인증을 켜면 /healthz 를 뺀 모든 경로에 키를 요구. false 면 /v1/* 만
   max_body_bytes: 20971520         # 요청 본문 상한 (20MB). 넘으면 413
   max_output_tokens: 16384         # 요청 하나의 출력 토큰 상한. 넘으면 400, 요청에 없으면 이 값을 넣음
 
