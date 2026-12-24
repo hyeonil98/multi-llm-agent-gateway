@@ -33,6 +33,10 @@
   - 모델 이름을 바꾼 뒤로 `gpt-test`와 `gpt55-test`, `gemini-test`와 `gemini38-test`가 같은 모델을 가리킨다.
   - 관련: [제공사별 주의 사항](docs/provider-notes.md)
 
+- [ ] **평소 에이전트 설정의 출력 한도 확인**
+  - `agent.example.yaml`의 개발·검수 `max_tokens`는 16384다. 평가에서 이 한도에 답이 잘린 적이 있고, 32768에서도 한 번 잘렸다. 올릴 때는 게이트웨이의 응답 대기 시간과 `max_output_tokens`도 함께 맞춘다.
+  - 관련: [평가 절차, 변경 이력](docs/eval-protocol.md#변경-이력), [ADR-008의 한계](docs/decisions/ADR-008-request-limits.md#한계)
+
 ### 검토
 - [ ] **스트리밍에서 `x-gateway-attempts` 헤더가 비는 것**
   - 첫 후보가 바로 성공하면 빈 값이 온다. 의도한 동작인지 확인하고, 고치거나 문서에 적는다.
@@ -63,7 +67,7 @@
   - 측정: [2026-12-24 부하 테스트](docs/measurements/2026-12-24_151053_live-load.md), 코드: [live_load.py](scripts/live_load.py), [gateway.live.yaml](config/gateway.live.yaml)
 - [x] **과제 019 추가, 013~019 1회차 실행**: 21번 모두 통과($3.80). 실패하는 과제가 없어 규칙대로 두 방식 비교는 하지 않음
   - 기록: [013~018](docs/measurements/2026-12-24_142429_agent-eval.md), [019](docs/measurements/2026-12-24_145810_agent-eval.md), 과제: [019](eval/tasks/019-multi-currency/task.md)
-- [x] **외부에 열 때 필요한 제한**: 인증을 켜면 `/metrics`와 `/readyz`도 잠김. 본문 20MB 상한(413), 출력 토큰 상한 설정(400)
+- [x] **외부에 열 때 필요한 제한**: 인증을 켜면 `/healthz`를 뺀 모든 경로가 잠김. 본문 20MB 상한(413), 출력 토큰 상한 설정(400)
   - 결정: [ADR-008](docs/decisions/ADR-008-request-limits.md), 문서: [API](docs/api.md), [보안](docs/security.md)
   - 코드: [limits.py](src/gateway/limits.py), [main.py](src/gateway/main.py), [chat.py](src/gateway/api/chat.py)
   - 테스트: [test_api.py](tests/test_api.py)

@@ -31,7 +31,7 @@ NNN-이름/
 | 016-fix-txn-store | hard | bugfix | `starter/` 패키지에 버그 10여 개 (세이브포인트, 삭제 충돌, `None` 값, 사본, 오래된 버전 정리), 기존 테스트는 통과 |
 | 017-recurrence | hard | implement | 서머타임의 없는 시각·두 번 있는 시각, 월요일 시작 격주, 자르는 순서 (`until` → `count` → 제외일) |
 | 018-table-spans | hard | implement | 병합 셀 배치, 폭·높이 나누는 순서, 가로선 자리의 글, 교차점 글자, 한글 폭 |
-| 019-multi-currency | hard | implement | `starter/` 원화 전용 쇼핑몰 28개 파일에 달러·엔화 추가. 흩어진 수십 곳을 빠짐없이 고치기, 캐시 키의 환율, 원화 전용 10원 단위 규칙, 옛 데이터 |
+| 019-multi-currency | hard | implement | `starter/` 원화 전용 쇼핑몰 29개 파일에 달러·엔화 추가. 흩어진 수십 곳을 빠짐없이 고치기, 캐시 키의 환율, 원화 전용 10원 단위 규칙, 옛 데이터 |
 
 - 에이전트가 끝난 뒤 `tests/`만 작업 폴더의 `_eval_tests/`로 복사해 실행하고, 통과 여부를 기록한다.
 - `tests/test_eval_tasks.py`가 커밋마다 참고 구현으로 숨은 테스트를 돌려, 과제 자체가 틀리지 않았는지 확인한다.

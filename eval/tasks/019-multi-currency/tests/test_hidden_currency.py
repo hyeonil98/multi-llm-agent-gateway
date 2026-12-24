@@ -150,6 +150,11 @@ def test_points_clawback_in_won():
     assert points.clawback(order(**USD), Refund("o1", 1_000, currency="USD")) == 135
 
 
+def test_points_clawback_mismatch():
+    with pytest.raises(CurrencyMismatch):
+        points.clawback(order(**USD), Refund("o1", 1_000))
+
+
 def test_giftcard_redeem_mismatch_changes_nothing():
     card, o = GiftCard("g", 500), order(**USD)
     with pytest.raises(CurrencyMismatch):
