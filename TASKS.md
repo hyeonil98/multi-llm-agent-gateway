@@ -21,7 +21,7 @@
 ### 보통
 - [ ] **1회차에서 실제로 실패하는 과제 찾기**
   - 007~012도 형식 문제를 빼면 1회차에 12/12로 모두 통과한다. 더 어려운 013~018을 만들어 두었다.
-  - 남은 일: `run_eval.py`에 1회차만 돌리는 옵션을 넣고 013~018을 돌려(유료) 실패하는 과제를 고른 뒤 두 방식을 비교한다.
+  - 남은 일: `run_eval.py --first-only`로 013~018을 돌려(유료) 실패하는 과제를 고른 뒤 두 방식을 비교한다. 고르기 규칙은 [평가 절차, 변경 이력](docs/eval-protocol.md#변경-이력)에 실행 전에 적어 두었다.
   - 관련: [평가 기록, 다음에 바꿀 것](docs/measurements/2026-12-24_020047_agent-eval.md#다음에-바꿀-것), [과제 형식](eval/tasks/README.md)
 - [ ] **Gemini 가격 바꾸기 (2027-01-01)**
   - 입력 0.75 → 1.50, 출력 3.75 → 7.50. `config/gateway.yaml`과 예시 설정을 둘 다 고친다.
@@ -38,20 +38,14 @@
   - 첫 후보가 바로 성공하면 빈 값이 온다. 의도한 동작인지 확인하고, 고치거나 문서에 적는다.
   - 관련: [재점검 기록의 발견](docs/measurements/2026-12-24_gemini-recheck.md#발견), [chat.py](src/gateway/api/chat.py)
 - [ ] **실제 제공사로 소량 부하 테스트**
-  - 지금 [scripts/loadtest.py](scripts/loadtest.py)는 가짜 제공사만 쓴다. 비용이 드니 요청 수는 적게 잡는다.
-  - 관련: [docs/measurements/](docs/measurements/)
+  - 스크립트 [live_load.py](scripts/live_load.py)를 만들어 가짜 제공사로만 확인했다. 실제 제공사로 돌리는 일이 남았다(유료).
+  - 관련: [gateway.live.yaml](config/gateway.live.yaml), [docs/measurements/](docs/measurements/)
 - [ ] **실제 연결 점검 정기화**
   - 모델 폐기나 파라미터 변경은 가짜 제공사 테스트로 잡을 수 없다(2026-12-21에 두 건). 점검 스크립트로 만들지 생각해 본다.
   - 관련: [측정 기록의 해석](docs/measurements/2026-12-21_real-provider-smoke.md#해석)
-- [ ] **`/metrics`와 `/readyz`에도 인증을 걸지**
-  - 인증을 켜도 열려 있다. 로컬에서만 쓰면 괜찮지만 외부에 운영하려면 막거나 분리해야 한다.
-  - 관련: [보안 점검에서 남긴 것](docs/security.md#2026-12-21--첫-공개push-전-점검), `src/gateway/api/health.py`
-- [ ] **요청 크기와 `max_tokens` 상한**
-  - 외부에 열면 큰 요청으로 비용을 남용할 수 있다.
-  - 관련: [docs/security.md](docs/security.md), `src/gateway/schemas/openai.py`
-- [ ] **Docker 이미지 버전 고정**
-  - `:latest` 대신 버전 태그를 써서 언제 띄워도 같은 환경이 되게 한다.
-  - 관련: [deploy/docker-compose.yml](deploy/docker-compose.yml)
+- [ ] **게이트웨이 이미지의 Python 패키지 고정**
+  - `pip install .`로 설치해서 빌드할 때마다 버전이 달라질 수 있다. `uv.lock`을 쓰도록 바꾼다.
+  - 관련: [deploy/Dockerfile](deploy/Dockerfile), [보안 점검 2026-12-24](docs/security.md#2026-12-24--남긴-것-정리)
 - [ ] **이미 공개된 첫 커밋(2026-12-16)의 작성자 이메일**
   - 바꾸려면 강제 push로 공개 기록을 다시 써야 해서 그대로 두기로 했다.
   - 관련: [docs/security.md](docs/security.md)
@@ -68,6 +62,15 @@
 ## 완료
 
 ### 2026-12-24
+- [x] **외부에 열 때 필요한 제한**: 인증을 켜면 `/metrics`와 `/readyz`도 잠김. 본문 20MB 상한(413), 출력 토큰 상한 설정(400)
+  - 결정: [ADR-008](docs/decisions/ADR-008-request-limits.md), 문서: [API](docs/api.md), [보안](docs/security.md)
+  - 코드: [limits.py](src/gateway/limits.py), [main.py](src/gateway/main.py), [chat.py](src/gateway/api/chat.py)
+  - 테스트: [test_api.py](tests/test_api.py)
+- [x] **Docker 이미지 버전 고정**: 고정한 이미지로 띄워 가짜 제공사 요청 283건 모두 성공. vLLM은 띄워 보지 않음
+  - 관련: [docker-compose.yml](deploy/docker-compose.yml), [보안 점검 2026-12-24](docs/security.md#2026-12-24--남긴-것-정리)
+- [x] **평가에 1회차만 돌리는 옵션 추가 (`--first-only`)**: 과제 고르기 규칙을 실행 전에 적음. 첫 실행에서 답이 잘려 `max_tokens`를 32768로 올림
+  - 코드: [run_eval.py](eval/run_eval.py), 테스트: [test_run_eval.py](tests/test_run_eval.py)
+  - 절차: [평가 절차, 변경 이력](docs/eval-protocol.md#변경-이력)
 - [x] **어려운 평가 과제 6개 추가 (013~018)**: 정규식, 스프레드시트, 비동기 캐시, 트랜잭션 저장소 버그 수정, 반복 일정, 병합 셀 표
   - 참고 풀이에 흔한 실수 42개를 하나씩 넣어 숨은 테스트가 잡는지 확인했다. 놓친 것 중 빈틈이던 하나는 테스트를 추가했고, 나머지 셋은 결과가 같거나 명세가 정하지 않은 입력이다
   - 관련: [과제 목록](eval/tasks/README.md), [평가 절차, 변경 이력](docs/eval-protocol.md#변경-이력)
